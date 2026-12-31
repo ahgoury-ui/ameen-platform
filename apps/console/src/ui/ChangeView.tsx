@@ -4,6 +4,8 @@ import { at, col, type Json, type Row } from '../definition.js';
 import { summaryOf, type Move, type Summary } from '../summary.js';
 import { differencesOf, type Difference } from '../values.js';
 import { MovesView, SummaryView } from './connect/SummaryView.js';
+import { effectState } from '../effect.js';
+import { ChangeEffect } from './rules/EffectView.js';
 import { useAround } from './context.js';
 import { Passages } from './Passages.js';
 import { Code, Value } from './parts.js';
@@ -122,6 +124,7 @@ function Content({ answer, change }: { readonly answer: Row; readonly change: Ro
 export function ChangeView({ answer }: { readonly answer: Row }): ReactNode {
   const { texts } = useAround();
   const change = answer['change'] as Row;
+  const effect = effectState(answer);
   const caption = texts[answer['content'] === undefined ? 'u.payload' : 'u.contentShown'];
   // Once it was carried out, what is there is of course not what it was asked over.
   const late = at(answer, 'content.outdated') === true && (change['status'] === 'pending' || change['status'] === 'approved');
@@ -129,6 +132,7 @@ export function ChangeView({ answer }: { readonly answer: Row }): ReactNode {
     <div className="change">
       <dl className="facts">{FACTS.filter(({ path }) => at(change, path) !== undefined).map((fact) => <div key={fact.path}><dt>{texts[fact.label]}</dt><dd><Value row={change} column={fact} /></dd></div>)}</dl>
       {late && <p className="problem" role="alert">{texts['u.outdated']}</p>}
+      {effect && <ChangeEffect id={String(change['id'])} state={effect} />}
       <h3>{caption}</h3>
       <Content answer={answer} change={change} />
     </div>

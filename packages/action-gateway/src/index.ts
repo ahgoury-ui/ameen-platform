@@ -17,6 +17,7 @@ import {
   type ConnectorDef,
   type CryptoRegistry,
   type DataSubjectSource,
+  type DecisionFactsPort,
   type ErasurePort,
   type ExecutorKind,
   type IdGenerator,
@@ -89,6 +90,8 @@ export interface ActionGatewayOptions {
   readonly telemetry?: TelemetryPort;
   /** Keeps a request that is under way from keeping anything about a customer who was erased meanwhile. The server always gives it. */
   readonly erasures?: ErasurePort;
+  /** Remembers what policy was asked, so that a change of rules can be tried on it. The server always gives it. */
+  readonly facts?: DecisionFactsPort;
 }
 
 export interface ActionGateway extends ActionGatewayPort {
@@ -161,6 +164,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     secretSchemes: Object.freeze([...(options.secretSchemes ?? DEFAULT_SECRET_SCHEMES)]),
     telemetry: options.telemetry,
     erasures: options.erasures,
+    facts: options.facts,
   });
   const bindings = createRegistry<ActionBinding>(deps, { name: 'binding', collection: BINDINGS, kind: BINDING_KIND, idOf: (binding) => binding.actionId, check: (value) => checkBinding(deps, value, ['tenant']) });
   const connectors = createRegistry<ConnectorDef>(deps, { name: 'connector', collection: CONNECTORS, kind: CONNECTOR_KIND, idOf: (connector) => connector.id, check: (value) => checkConnector(deps, value) });
@@ -188,6 +192,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
 }
 
 export { BINDING_KIND, CONNECTOR_KIND } from './bindings.js';
+export { tightened } from './admission.js';
 export { DUAL_CONTROL_PERMISSION } from './confirm.js';
 export type { HeldAction, HeldActions } from './held.js';
 export { REDACTED } from './mask.js';

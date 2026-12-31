@@ -8,6 +8,7 @@ import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type IdentityChangeKind, type 
 import type { Registry } from '@ameen/action-gateway';
 import { ErrorCodes, PlatformError, type JsonObject, type JsonValue, type LocalizedText, type Principal, type TenantScope } from '@ameen/kernel';
 import type { TenantModelSettings } from '@ameen/model-gateway';
+import { loadRuleSet } from '@ameen/policy';
 import { allOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { checkRetention } from '../kinds.js';
@@ -104,11 +105,17 @@ const overlays: PartOf = ({ overlays: store, registry }) => {
   };
 };
 
-const policies: PartOf = ({ policy: { ruleSets } }) => ({
+const policies: PartOf = ({ policy: { ruleSets }, crypto }) => ({
   name: 'policies', maker: 'policy.propose', checker: 'policy.approve', reader: 'policy.read',
   async collect(scope) {
     const active = await ruleSets.active(scope);
     return active ? asJson((await ruleSets.loadActive(scope)).content) : null;
+  },
+  /** The same question as for a change of the rules alone: has anybody seen what they would have done? */
+  async permits(scope, who, wanted, _current, as) {
+    if (as !== 'checker' || wanted === null) return;
+    const { content, digest } = loadRuleSet(wanted, crypto);
+    await ruleSets.ready(scope, who, { version: content.version, digest });
   },
   async apply(acting, wanted) {
     if (wanted === null) return acting.keeps('policies: the rule set in force stays, because a tenant without one could do nothing');

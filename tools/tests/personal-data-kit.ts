@@ -42,7 +42,7 @@ async function platform(t: TestContext, open: OpenPlace, { rounds = true }: { re
 }
 
 /** Everything the store has of a tenant in its key-value namespaces and its streams, by where it is. It asks the store what there is, and not the modules. */
-async function everything({ raw }: Personal, scope: TenantScope): Promise<Map<string, string>> {
+export async function everything({ raw }: Pick<Personal, 'raw'>, scope: TenantScope): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   for (const namespace of (await raw.holdings.list(scope, 'kv', { limit: 1000 })).items) {
     let cursor: string | undefined;
@@ -63,8 +63,11 @@ async function everything({ raw }: Personal, scope: TenantScope): Promise<Map<st
 /** The places that still name somebody, or hold their words. */
 async function traces(world: Personal, tenant: string, customer: string, words: string = STREET): Promise<string[]> {
   const scope = tenantScope(tenant);
-  const digest = personKey(cryptoRegistry, scope, customer);
-  return [...await everything(world, scope)].filter(([place, text]) => text.includes(words) || (!KEPT.test(place) && (text.includes(`"${customer}"`) || text.includes(digest)))).map(([place]) => place).sort();
+  const { trust, facts } = world.server.modules;
+  // What is remembered of a decision is written beside the request.
+  await facts.settled();
+  const digests = [personKey(cryptoRegistry, scope, customer), ...(await trust.persons.known(scope, customer)).digests.map(({ value }) => value)];
+  return [...await everything(world, scope)].filter(([place, text]) => text.includes(words) || (!KEPT.test(place) && (text.includes(`"${customer}"`) || digests.some((digest) => text.includes(digest))))).map(([place]) => place).sort();
 }
 
 /** One conversation with everything in it: an answer from the tenant's system, a change that was made and one that waits for a yes. */
@@ -96,7 +99,7 @@ async function erase(world: Personal, subjectId: string): Promise<void> {
   await requests.fulfil(tenantScope(SHOP), id, { actor });
 }
 
-const HOLDING = ['conversations', 'actions', 'web-sessions'];
+const HOLDING = ['conversations', 'actions', 'decision-facts', 'web-sessions'];
 
 function wholeRequest(on: string, open: OpenPlace): void {
   test(`everything about a customer is given out and erased, and nobody else's (${on})`, { timeout: 5 * 60_000 }, async (t) => {
@@ -139,27 +142,38 @@ function wholeRequest(on: string, open: OpenPlace): void {
 }
 
 function itsTime(on: string, open: OpenPlace): void {
-  test(`the records of turns and the usage of models go when their time is over, and not before (${on})`, { timeout: 5 * 60_000 }, async (t) => {
+  test(`the records of turns, the usage of models and what is remembered of decisions go when their time is over, and not before (${on})`, { timeout: 5 * 60_000 }, async (t) => {
     const world = await platform(t, open);
     const { targets } = await world.ok(SHOP, 'demo-privacy', '/retention');
-    for (const name of ['transcripts', 'usage']) assert.ok(targets.includes(name), JSON.stringify(targets));
-    await world.twoPeople(SHOP, 'demo-privacy', 'demo-risk', '/retention/changes', { rules: { transcripts: 30, usage: 30 } });
+    for (const name of ['transcripts', 'usage', 'decision-facts']) assert.ok(targets.includes(name), JSON.stringify(targets));
+    await world.twoPeople(SHOP, 'demo-privacy', 'demo-risk', '/retention/changes', { rules: { transcripts: 30, usage: 30, 'decision-facts': 30 } });
     await converse(world, SHOP, 'cust-1');
     const run = (): Promise<unknown> => world.server.modules.trust.retention.run(tenantScope(SHOP));
     const turns = async (): Promise<number> => [...await everything(world, tenantScope(SHOP))].filter(([place]) => place.startsWith('runtime.turn.')).length;
+    const remembered = async (): Promise<number> => [...await everything(world, tenantScope(SHOP))].filter(([place]) => place.startsWith('policy.facts/')).length;
     const kept = await turns();
     assert.equal(kept, 4);
+    await world.server.modules.facts.settled();
+    const decisions = await remembered();
+    assert.ok(decisions >= 3, String(decisions));
     world.wait(29 * DAY);
     await run();
-    assert.equal(await turns(), kept);
+    assert.deepEqual([await turns(), await remembered()], [kept, decisions]);
     world.wait(2 * DAY);
     await run();
-    assert.equal(await turns(), 0);
+    assert.deepEqual([await turns(), await remembered()], [0, 0]);
     assert.deepEqual(await traces(world, SHOP, 'cust-1'), [], 'and no index names what is gone');
   });
 }
 
 const TURNS = [['a question', [], 'where is my order DS-20417, to 5 Secretstreet'], ['a change that asks first', [], 'cancel order DS-20417'], ['the yes to it', ['cancel order DS-20417'], 'yes']] as const;
+
+/**
+ * The ledger takes one entry after the other: an erasure, which writes to it, cannot be waited for from inside of it.
+ * Inside of it are its stream and the two things it keeps in the state of `trust`: who waits for a turn, and the last checkpoint.
+ * Which entry comes with one of the two depends on how many came before, so a test that holds them waits for itself only now and then.
+ */
+const OF_THE_LEDGER = /^[^/]*ledger|^trust[.]state[/]ledger[.](turn|checkpoint)$/;
 
 function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (typeof TURNS)[number][]): void {
   for (const [name, before, text] of turns) {
@@ -177,8 +191,7 @@ function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (t
         let erasing: Promise<void> | undefined;
         world.before(async (call, args) => {
           const [scope] = args;
-          // The ledger takes one entry after the other: an erasure, which writes to it, cannot be waited for from inside of it.
-          if (busy || scope?.tenantId !== SHOP || !calls.test(call) || /ledger/.test(String(args[1])) || (seen += 1) !== at) return;
+          if (busy || scope?.tenantId !== SHOP || !calls.test(call) || OF_THE_LEDGER.test(`${String(args[1])}/${String(args[2])}`) || (seen += 1) !== at) return;
           busy = true;
           erasing = erase(world, customer);
           await erasing;

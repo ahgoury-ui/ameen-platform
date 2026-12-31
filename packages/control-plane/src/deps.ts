@@ -7,7 +7,7 @@ import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, Plat
 import type { Knowledge } from '@ameen/knowledge';
 import type { ModelGateway } from '@ameen/model-gateway';
 import type { LoadedPack, Overlays, PackRegistry } from '@ameen/packs';
-import type { Policy } from '@ameen/policy';
+import type { DecisionFacts, Policy } from '@ameen/policy';
 import type { StoreAdapter } from '@ameen/store';
 import type { Frameworks } from './evidence/frameworks.js';
 import type { SandboxPort } from './connect/sandbox.js';
@@ -44,6 +44,8 @@ export interface ControlPlaneDeps {
   readonly signer: LedgerSigner;
   readonly identity: Identity;
   readonly policy: Policy;
+  /** What is remembered of past decisions. */
+  readonly facts: Pick<DecisionFacts, 'read'>;
   readonly packs: readonly LoadedPack[];
   readonly registry: PackRegistry;
   readonly overlays: Overlays;

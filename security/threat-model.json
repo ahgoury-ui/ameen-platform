@@ -403,6 +403,72 @@
       "limits": "Two people who agree to do harm are not stopped; what they did is on the ledger."
     },
     {
+      "id": "state-rule-effect",
+      "title": "Rules that replace others are approved only after somebody had shown what they would have done to past requests; what cannot be told is said, another tenant's history is never in it, and making it changes nothing",
+      "layer": "state",
+      "stride": [
+        "repudiation",
+        "tampering",
+        "information_disclosure",
+        "denial_of_service"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/rule-effect.test.ts",
+          "name": "nobody approves rules that replace others before their effect on past requests was made, and the approver sees it with the change"
+        },
+        {
+          "file": "tools/tests/rule-effect.test.ts",
+          "name": "an effect belongs to these proposed rules and to the rules in force, for a day"
+        },
+        {
+          "file": "tools/tests/rule-effect.test.ts",
+          "name": "what cannot be told is counted for itself, with the reason, and never as the same"
+        },
+        {
+          "file": "tools/tests/rule-effect.test.ts",
+          "name": "the history of another tenant is in no effect, and an erased customer is a request nothing can be told of"
+        },
+        {
+          "file": "tools/tests/rule-effect.test.ts",
+          "name": "making an effect leaves nothing behind but the effect and its record: no counter, no receipt, no message, no call"
+        },
+        {
+          "file": "tools/tests/rule-effect.test.ts",
+          "name": "rules that come in a bundle need their effect too, and it is shown there"
+        },
+        {
+          "file": "tools/tests/rule-effect.test.ts",
+          "name": "an effect has its bounds: a period, one at a time for a tenant, and rules that are rules"
+        },
+        {
+          "file": "packages/control-plane/tests/effect-history.test.ts",
+          "name": "there is an end to the requests, the records and the time, and the answer says which"
+        },
+        {
+          "file": "packages/policy/tests/effect-trial.test.ts",
+          "name": "over rules, limits, actions and requests by chance, and a whole history, whatever is told is what the engine decides on all of it"
+        },
+        {
+          "file": "packages/policy/tests/effect-trial.test.ts",
+          "name": "over rules, limits, actions and requests by chance, and a history that was cut, whatever is told is what the engine decides on all of it"
+        },
+        {
+          "file": "packages/policy/tests/effect-facts.test.ts",
+          "name": "what a rule can read is kept by value; a person, a session and an address by digest; a text and what is personal by name only"
+        },
+        {
+          "file": "packages/policy/tests/effect-facts.test.ts",
+          "name": "an erasure reaches the facts of one person under each of their names, and an answer to them shows no digest"
+        },
+        {
+          "file": "packages/policy/tests/effect-facts.test.ts",
+          "name": "facts are gone after 90 days whatever the tenant decided, and earlier by its own rule"
+        }
+      ],
+      "limits": "A rule about a text, and history from before this version, cannot be tried. Whoever approves may still not read what is shown. What is kept for it leaves after 90 days (decision 0121)."
+    },
+    {
       "id": "state-packs",
       "title": "A pack is used only with a signature of a trusted key over every file; the development key counts only where it is accepted in so many words",
       "layer": "state",

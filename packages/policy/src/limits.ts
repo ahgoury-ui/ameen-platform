@@ -40,7 +40,7 @@ export function limitsFor(limits: readonly Limit[] | undefined, actionId: string
 }
 
 /** The request's quantity as this limit must read it, or `undefined` when it is missing or in another unit. */
-function quantityFor(limit: Limit, quantity: Quantity): Decimal | undefined {
+export function quantityFor(limit: Limit, quantity: Quantity): Decimal | undefined {
   if (limit.currency !== undefined && quantity.currency !== limit.currency) return undefined;
   const value = parseDecimal(quantity.value);
   return value && compareDecimal(value, ZERO) >= 0 ? value : undefined;
@@ -59,7 +59,7 @@ export function checkCeilings(limits: readonly Limit[], quantity: Quantity): Lim
 }
 
 /** One counted request. It always carries the request's quantity when it had one, whatever the limit asked for then: a later version of the limit may need it. */
-interface LogEntry {
+export interface LogEntry {
   readonly at: number;
   readonly ref: string;
   readonly amount?: string;
@@ -72,7 +72,7 @@ export interface VelocityDeps {
   readonly crypto: CryptoRegistry;
 }
 
-function subjectOf(limit: VelocityLimit, request: PolicyRequest): string | undefined {
+export function subjectOf(limit: VelocityLimit, request: PolicyRequest): string | undefined {
   if (limit.per === 'tenant') return 'tenant';
   const subject = limit.per === 'session' ? request.sessionId : request.customer.id;
   return typeof subject === 'string' && subject.length > 0 ? subject : undefined;
@@ -116,7 +116,7 @@ async function change<T>(deps: VelocityDeps, scope: TenantScope, key: string, wi
 }
 
 /** The total of the counted requests with this one, or `undefined` when one of them cannot be added: it has no quantity, a negative one, or one in another unit. */
-function totalOf(limit: VelocityLimit, live: readonly LogEntry[], amount: Decimal): Decimal | undefined {
+function totalOf(limit: VelocityLimit, live: readonly Omit<LogEntry, 'ref'>[], amount: Decimal): Decimal | undefined {
   let total = amount;
   for (const entry of live) {
     const counted = parseDecimal(entry.amount);
@@ -124,6 +124,23 @@ function totalOf(limit: VelocityLimit, live: readonly LogEntry[], amount: Decima
     total = addDecimal(total, counted);
   }
   return total;
+}
+
+/** Whether one more request fits beside those that count already. Pure: what a reservation asks, and what a trial over the past asks. */
+export function weigh(limit: VelocityLimit, live: readonly Omit<LogEntry, 'ref'>[], quantity: Quantity): 'free' | 'exceeded' | 'unevaluable' {
+  if (isNegative(quantity)) return 'unevaluable';
+  if (live.length + 1 > limit.maxCount) return 'exceeded';
+  if (limit.maxTotal === undefined) return 'free';
+  const amount = quantityFor(limit, quantity);
+  const total = amount && totalOf(limit, live, amount);
+  if (!total) return 'unevaluable';
+  return compareDecimal(total, parseDecimal(limit.maxTotal) as Decimal) > 0 ? 'exceeded' : 'free';
+}
+
+/** A quantity below zero is not something a limit can count: it is refused, for a limit with a total and for one without. */
+function isNegative({ value }: Quantity): boolean {
+  const own = parseDecimal(value);
+  return own !== undefined && compareDecimal(own, ZERO) < 0;
 }
 
 interface Place {
@@ -134,19 +151,12 @@ interface Place {
 }
 
 function reserve(deps: VelocityDeps, scope: TenantScope, limit: VelocityLimit, key: string, place: Place): Promise<Reservation> {
-  const max = limit.maxTotal === undefined ? undefined : (parseDecimal(limit.maxTotal) as Decimal);
-  const amount = quantityFor(limit, place.quantity);
+  if (isNegative(place.quantity)) return Promise.resolve('unevaluable');
   const own = parseDecimal(place.quantity.value);
-  // A quantity below zero is not something a limit can count: it is refused here, for a limit with a total and for one without.
-  if (own && compareDecimal(own, ZERO) < 0) return Promise.resolve('unevaluable');
   return change<Reservation>(deps, scope, key, limit.windowSeconds * 1000, (live) => {
     if (live.some((entry) => entry.ref === place.ref)) return { result: 'already_counted' };
-    if (live.length + 1 > limit.maxCount) return { result: 'exceeded' };
-    if (max) {
-      const total = amount && totalOf(limit, live, amount);
-      if (!total) return { result: 'unevaluable' };
-      if (compareDecimal(total, max) > 0) return { result: 'exceeded' };
-    }
+    const fits = weigh(limit, live, place.quantity);
+    if (fits !== 'free') return { result: fits };
     if (place.dryRun) return { result: 'reserved' };
     const entry: LogEntry = { at: deps.clock.now(), ref: place.ref, ...(own ? { amount: formatDecimal(own) } : {}), ...(typeof place.quantity.currency === 'string' ? { currency: place.quantity.currency } : {}) };
     return { entries: [...live, entry], result: 'reserved' };

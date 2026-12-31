@@ -135,3 +135,9 @@ dialog:has(.beside), dialog:has(.clauses) { width: min(96rem, calc(100vw - 2rem)
 mark { background: var(--warn-page); color: var(--warn); border-block-end: 2px solid var(--warn); font-weight: 600; } mark.gap { background: var(--bad-page); color: var(--bad); border-block-end-style: dashed; }
 .clauses td p { margin: 0 0 .35rem; }
 .passages { padding-inline-start: 1.5rem; } .passages li { margin-block-end: .75rem; overflow-wrap: anywhere; } .passages p { margin: 0 0 .25rem; white-space: pre-line; }
+/* The conditions of a rule: what stands together is held together by a line at its beginning, and named as a group. */
+.condition { border-inline-start: 4px solid var(--edge); padding-inline-start: .75rem; margin-block: .5rem; }
+.comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 0 .75rem; align-items: start; }
+.rule > summary .line { color: var(--soft); overflow-wrap: anywhere; } .rule .row-actions { margin-block: .5rem 1rem; }
+.effect .table { margin-block: 1rem; }
+.rules-json textarea { font-family: ui-monospace, Consolas, monospace; font-size: .875rem; min-height: 24rem; }

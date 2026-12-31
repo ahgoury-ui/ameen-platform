@@ -36,7 +36,8 @@ test('the console and the table of endpoints say the same', async (t) => {
   const { routes } = world.server.modules.controlPlane;
   const known = new Map(routes.map((route) => [named(route), route]));
   // The pictures beside a text are asked for by the view that shows them (ui/Pictures.tsx).
-  const used = new Set<string>(['GET /me', 'GET /platform/me', 'GET /knowledge/sources/:id/page']);
+  // The effect of a change is made by the view that shows it (ui/rules/EffectView.tsx).
+  const used = new Set<string>(['GET /me', 'GET /platform/me', 'GET /knowledge/sources/:id/page', 'POST /changes/:id/effect']);
   for (const screen of SCREENS) {
     for (const block of screen.blocks) {
       for (const read of [...(block.kind === 'ask' ? [] : [block.read]), ...actionsOf(block).flatMap((action) => [action, ...(action.first ? [action.first] : []), ...(action.check ? [action.check] : [])])]) {

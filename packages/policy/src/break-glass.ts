@@ -136,6 +136,7 @@ async function use(context: Context, scope: TenantScope, grantId: string, input:
   await deps.identity.authorize(scope, input.principal, kind.proposePermission);
   const blocked = kind.breakGlass ? obstacle(grant, change, holder, deps.clock.now()) : (['kind_excluded', 'this kind of change always needs a second person'] as const);
   if (blocked) await refuse(context, scope, holder, `break-glass:${grant.id}`, blocked[0], blocked[1]);
+  await kind.ready?.(scope, input.principal, change.payload);
   // The record comes first. If it cannot be written, the grant is untouched and the change stays pending.
   const facts = { grant: grant.id, change: change.id, kind: change.kind, payloadDigest: change.payloadDigest, reason: grant.reason, expiresAt: grant.expiresAt };
   const { sequence } = await record(deps, scope, 'break_glass.used', holder, `change:${change.id}`, facts);

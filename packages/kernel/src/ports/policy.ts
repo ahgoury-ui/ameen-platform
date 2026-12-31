@@ -10,3 +10,20 @@ import type { TenantScope } from '../tenant/scope.js';
 export interface PolicyPort {
   decide(scope: TenantScope, request: PolicyRequest): Promise<PolicyDecision>;
 }
+
+/** A request that policy decided and that has its receipt. */
+export interface DecidedRequest {
+  readonly receiptId: string;
+  readonly request: PolicyRequest;
+  /** From the `ErasurePort`, taken before the request was decided. */
+  readonly erasureStamp?: string;
+}
+
+/**
+ * Remembers what was decided on, so that another set of rules can be tried on it later. It guards
+ * nothing: `keep` returns at once, never rejects and never throws, and what could not be kept is
+ * missing where it is looked for, and said to be missing.
+ */
+export interface DecisionFactsPort {
+  keep(scope: TenantScope, decided: DecidedRequest): void;
+}

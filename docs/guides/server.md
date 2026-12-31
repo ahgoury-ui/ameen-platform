@@ -122,7 +122,7 @@ npm run test:browser                    # builds, then the widget and the consol
 node tools/run-browser-tests.mjs widget # only the files with this in their name; what is built is used
 ```
 
-It needs an installed browser and no other setting; `BROWSER_PATH` names one at another place. The browser gets an empty profile of its own, and yours is not touched. Without a browser the run says `SKIP`, has exit code 3 and has tested nothing; `REQUIRE_BROWSER=1` makes that a failure. `BROWSER_PICTURES=<directory>` keeps a picture of every page that was looked at. `npm run verify` runs the same tests as its stage `browser`. What they look for, and what they do not see, is in decision [0102](../decisions/0102-browser-tests.md).
+It needs an installed browser and no other setting; `BROWSER_PATH` names one at another place. The browser gets an empty profile of its own, and yours is not touched. Without a browser the run says `SKIP`, has exit code 3 and has tested nothing; `REQUIRE_BROWSER=1` makes that a failure. `BROWSER_SLOWER=6` runs the pages six times slower, which finds a test that does not wait for what it reads. `BROWSER_PICTURES=<directory>` keeps a picture of every page that was looked at. `npm run verify` runs the same tests as its stage `browser`. What they look for, and what they do not see, is in decision [0102](../decisions/0102-browser-tests.md).
 
 The demo's page of each tenant is there from right to left as well, with `?lang=ar`.
 

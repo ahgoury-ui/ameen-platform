@@ -7,6 +7,7 @@ import { accessOf, endpointsOf, isReadOnly, screensFor } from '../src/allowed.js
 import { ApiError, createApi } from '../src/api.js';
 import type { Action, Json, Row } from '../src/definition.js';
 import { afterDialog, contextOf, mayClose, requestOf, startsOf, stepOf } from '../src/form.js';
+import { FIELDS, OPERATORS } from '../src/rules.js';
 import { SCREENS } from '../src/screens/index.js';
 import { ar } from '../src/texts/ar.js';
 import { en } from '../src/texts/en.js';
@@ -147,7 +148,11 @@ test('every text is used, is there in both languages, and says something', () =>
   const root = join(import.meta.dirname, '../src');
   const source = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name) && !name.startsWith('texts')).map((name) => readFileSync(join(root, name), 'utf8')).join('\n');
   // Errors, states and groups are found by the code or the name the server gives. So are the codes of the wizard: tools/tests/connect-console.test.ts.
-  const unused = Object.keys(en).filter((key) => !/^[evgpnkrd]\./.test(key) && !source.includes(`'${key}'`));
+  // What the editor of rules offers has a text for each: no more of them, and no fewer.
+  const offered = { op: OPERATORS, f: Object.keys(FIELDS), per: ['customer', 'session', 'tenant'], cut: ['requests', 'records', 'time', 'purged'] };
+  const named = Object.entries(offered).flatMap(([group, names]) => names.map((name) => `q.${group}.${name}`));
+  assert.deepEqual(named.filter((key) => !Object.hasOwn(en, key)), []);
+  const unused = Object.keys(en).filter((key) => !/^[evgpnkrd]\./.test(key) && !named.includes(key) && !source.includes(`'${key}'`));
   assert.deepEqual(unused, []);
   assert.deepEqual(Object.keys(ar).sort(), Object.keys(en).sort());
   assert.deepEqual(Object.entries(ar).filter(([key, text]) => text.trim() === '' || (!/[\u0600-\u06ff]/.test(text) && en[key as keyof typeof en] !== text)), []);

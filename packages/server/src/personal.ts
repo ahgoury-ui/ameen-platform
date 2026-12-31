@@ -5,19 +5,31 @@
  */
 import type { ActionGateway } from '@ameen/action-gateway';
 import type { AgentRuntime } from '@ameen/agent-runtime';
-import { cryptoRegistry, type StoragePort } from '@ameen/kernel';
+import { cryptoRegistry, type Clock, type StoragePort } from '@ameen/kernel';
 import { usageSource, usageTarget, type ModelGateway } from '@ameen/model-gateway';
-import { limitsSource } from '@ameen/policy';
-import type { Keeping } from '@ameen/trust';
+import { createDecisionFacts, limitsSource, type DecisionFacts } from '@ameen/policy';
+import type { Keeping, Trust } from '@ameen/trust';
+import { errorFields, type Log } from './log.js';
 import { sessionsSource } from './sessions.js';
 
-export function keepingOf({ storage, models, gateway, runtime }: { readonly storage: StoragePort; readonly models: Pick<ModelGateway, 'usage'>; readonly gateway: Pick<ActionGateway, 'personal'>; readonly runtime: Pick<AgentRuntime, 'personal'> }): Required<Keeping> {
+/** What is remembered of each decision, for a change of rules to be tried on it. Whom it is about is named as the ledger names them. */
+export function decisionFactsOf({ storage, trust, clock, log }: { readonly storage: StoragePort; readonly trust: Pick<Trust, 'persons' | 'erasures'>; readonly clock: Clock; readonly log: Log }): DecisionFacts {
+  const { persons, erasures } = trust;
+  return createDecisionFacts({
+    kv: storage.kv, clock, crypto: cryptoRegistry, erasures,
+    names: { of: async (scope, value) => (await persons.digest(scope, value)).value, all: async (scope, subjectId) => (await persons.known(scope, subjectId)).digests.map(({ value }) => value) },
+    // The request is not touched by it. Every effect of a change of rules counts what is missing.
+    onLost: (why) => log('warn', 'policy.facts.not_kept', typeof why === 'string' ? { reason: why } : errorFields(why)),
+  });
+}
+
+export function keepingOf({ storage, models, gateway, runtime, facts }: { readonly facts: Pick<DecisionFacts, 'source' | 'target'>; readonly storage: StoragePort; readonly models: Pick<ModelGateway, 'usage'>; readonly gateway: Pick<ActionGateway, 'personal'>; readonly runtime: Pick<AgentRuntime, 'personal'> }): Required<Keeping> {
   const { source, target, turnsOf } = runtime.personal;
   return {
     // What only counts comes before the conversations: it is found by the turns of the person, which go with those. The
     // conversations come before the actions, so that a turn that runs has ended when its actions are looked for.
-    sources: [usageSource(models.usage, turnsOf), limitsSource({ kv: storage.kv, crypto: cryptoRegistry }), source, ...gateway.personal, sessionsSource({ storage, crypto: cryptoRegistry })],
-    targets: [target, usageTarget(models.usage)],
+    sources: [usageSource(models.usage, turnsOf), limitsSource({ kv: storage.kv, crypto: cryptoRegistry }), source, ...gateway.personal, facts.source, sessionsSource({ storage, crypto: cryptoRegistry })],
+    targets: [target, usageTarget(models.usage), facts.target],
     turnsOf,
   };
 }

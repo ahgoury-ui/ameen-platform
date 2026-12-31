@@ -43,8 +43,12 @@ test('the sections of the admin API', async (t) => {
   const change = async (maker: string, checker: string, path: string, body: JsonObject): Promise<any> => {
     const { change: asked } = await ok(maker, path, { reason: 'for the test', ...body });
     assert.equal(asked.status, 'pending');
-    const { content } = await ok(checker, `/changes/${asked.id}`);
+    const { content, effect } = await ok(checker, `/changes/${asked.id}`);
     assert.ok(content?.parts?.length > 0 || (content !== undefined && 'current' in content && 'wanted' in content && JSON.stringify(content.current) !== JSON.stringify(content.wanted)), `${asked.kind}: whoever decides sees what would be put in force`);
+    if (effect?.state === 'missing') {
+      assert.match(await refused(409, checker, `/changes/${asked.id}/decision`, { approve: true }), /effect_missing/);
+      assert.ok((await ok(checker, `/changes/${asked.id}/effect`, {})).effect.requests > 0);
+    }
     await ok(checker, `/changes/${asked.id}/decision`, { approve: true, note: 'seen' });
     const { change: done } = await ok(maker, `/changes/${asked.id}/apply`, {});
     assert.equal(done.status, 'applied', JSON.stringify(done));
@@ -159,7 +163,9 @@ test('the sections of the admin API', async (t) => {
     const wanted = { ...RULES, version: 'two-people', rules: [{ id: 'cancel-by-two', when: { field: 'action.id', op: 'eq', value: 'orders.cancel_order' }, effect: 'confirm', confirmation: { dualControl: true } }, ...RULES.rules] };
     const { from, start } = await ok('demo-auditor', '/policy-start');
     assert.deepEqual([from, start.rules], ['rules_in_force', RULES.rules]);
+    assert.deepEqual((await ok('demo-risk', '/policies/check', { content: wanted })).issues, []);
     await ok('demo-risk', '/policies', { content: wanted });
+    assert.equal((await ok('demo-risk', '/policies/effect', { content: wanted, days: 7 })).effect.period.days, 7);
     assert.equal((await ok('demo-auditor', '/policies/two-people')).ruleSet.version, 'two-people');
     await change('demo-risk', 'demo-admin', '/policies/two-people/changes', {});
     assert.equal((await ok('demo-auditor', '/policies')).active.version, 'two-people');
@@ -200,6 +206,8 @@ test('the sections of the admin API', async (t) => {
     const { ruleSet } = await ok('demo-risk', '/policies', { content: { ...RULES, version: 'night', rules: RULES.rules } });
     const { change: asked } = await ok('demo-admin', `/policies/${ruleSet.version}/changes`, { reason: 'at night, alone' });
     const { grant } = await ok('demo-admin', '/break-glass', { kind: asked.kind, reason: 'nobody else is awake', minutes: 15 });
+    assert.match(await refused(409, 'demo-admin', `/break-glass/${grant.id}/use`, { changeId: asked.id }), /effect_missing/);
+    await ok('demo-admin', `/changes/${asked.id}/effect`, {});
     await ok('demo-admin', `/break-glass/${grant.id}/use`, { changeId: asked.id });
     await ok('demo-admin', `/changes/${asked.id}/apply`, {});
     assert.equal((await ok('demo-risk', '/break-glass?review=due')).items.length, 1);

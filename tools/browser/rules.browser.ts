@@ -1,0 +1,95 @@
+/** Rules are written in rows, tried on what customers really asked for, and approved by a second person who sees the effect first; in both languages. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Page } from './page.mjs';
+import { TEXTS, agreeAndApply, asks, assertSound, browserWorld, goTo, opened, settled, type Language } from './world.js';
+
+const world = browserWorld();
+const ROW = 'details.rule[open]';
+/** Each writes about an action of its own and under a name of its own, so that none rests on what another one left. */
+const WRITTEN: readonly (readonly [Language, { readonly id: string; readonly effect: string; readonly action: string; readonly asked: string }])[] = [
+  ['ar', { id: 'tracking-by-staff', effect: 'escalate', action: 'orders.track_order', asked: 'where is my order DS-20417?' }],
+  ['en', { id: 'no-invoices', effect: 'deny', action: 'orders.get_invoice', asked: 'invoice for order DS-20417' }],
+];
+
+/** What the view of the effect says, by its words. */
+const figures = (page: Page, within: string): Promise<Record<string, string>> => page.evaluate((selector) => Object.fromEntries([...document.querySelectorAll(`${selector} .effect dl.facts > div`)].map((one) => [one.querySelector('dt')?.textContent ?? '', one.querySelector('dd')?.textContent ?? ''])), within);
+
+for (const [language, { id, effect, action, asked }] of WRITTEN) {
+  test(`${language}: a rule is written, corrected at its row, tried on past requests and approved with its effect in sight`, { timeout: 180_000 }, async () => {
+    const texts = TEXTS[language];
+    await asks(world(), asked, 2);
+    const page = await world().staff('demo-shop', 'demo-risk', language);
+    await goTo(page, language, 's.policies');
+    const number = (value: number): string => new Intl.NumberFormat(language).format(value);
+    const press = (name: string): Promise<unknown> => page.click({ role: 'button', name, within: '.rules' });
+    await page.fill({ role: 'textbox', name: texts['q.version'], within: '.rules' }, `${id}-1`);
+    await press(texts['q.addRule']);
+    await page.fill({ role: 'textbox', name: texts['q.id'], within: ROW }, id);
+    await page.choose({ name: texts['q.effectOf'], within: ROW }, effect);
+    await press(texts['q.check']);
+    await page.sees('when.value', `${ROW} .problem`);
+    await assertSound(page, language, `rules-${language}-wrong`);
+    await page.fill({ role: 'textbox', name: `${texts['q.value']} (1)`, within: ROW }, action);
+
+    // The JSON and the rows are the same rules.
+    await press(texts['q.asJson']);
+    await page.until('the rule is in the JSON', () => page.evaluate((name) => document.querySelector<HTMLTextAreaElement>('.rules textarea')?.value.includes(`"id": "${name}"`), id));
+    await assertSound(page, language, `rules-${language}-json`);
+    await press(texts['q.asRows']);
+    await page.sees(id, '.rules');
+
+    await press(texts['q.make']);
+    await page.sees(texts['q.whatDiffers'], '.rules .effect');
+    const seen = await figures(page, '.rules');
+    assert.equal(seen[texts['q.unknown']], number(0));
+    assert.notEqual(seen[texts['q.different']], number(0));
+    assert.match(await page.text('.rules .effect table'), new RegExp(`${texts['v.allow']}[^]*${texts[`v.${effect}` as 'v.deny']}[^]*${id}`));
+    await assertSound(page, language, `rules-${language}-effect`);
+    await page.resize(400, 900);
+    await assertSound(page, language, `rules-${language}-narrow`);
+    await page.resize(1280, 900);
+
+    await press(texts['q.store']);
+    await page.sees(texts['q.storedAs'], '.rules');
+    await page.fill({ role: 'textbox', name: texts['l.reason'], within: '.rules' }, 'the parcel service is changing');
+    await press(texts['a.activateRules']);
+    await page.sees(texts['u.waits'], '.rules');
+    // The approver sees the same effect with the change.
+    await agreeAndApply(world(), language, { maker: page, where: 'demo-shop', checker: 'demo-admin', look: async (second) => {
+      assert.deepEqual(await figures(second, 'dialog[open]'), seen);
+      await assertSound(second, language, `rules-${language}-decide`);
+    } });
+    await settled(page, language);
+  });
+}
+
+test('an approver who finds no effect with the change makes it there, and cannot approve before', { timeout: 120_000 }, async () => {
+  const texts = TEXTS.en;
+  await asks(world(), 'where is my order DS-20417?');
+  const page = await world().staff('demo-shop', 'demo-risk', 'en');
+  await goTo(page, 'en', 's.policies');
+  await page.fill({ role: 'textbox', name: texts['q.version'], within: '.rules' }, 'nothing-changes-1');
+  await page.click({ role: 'button', name: texts['q.addRule'], within: '.rules' });
+  await page.fill({ role: 'textbox', name: texts['q.id'], within: ROW }, 'nobody-asks');
+  await page.fill({ role: 'textbox', name: `${texts['q.value']} (1)`, within: ROW }, 'orders.nobody_asks');
+  await page.click({ role: 'button', name: texts['q.store'], within: '.rules' });
+  await page.sees(texts['q.storedAs'], '.rules');
+  await page.fill({ role: 'textbox', name: texts['l.reason'], within: '.rules' }, 'nobody looked');
+  await page.click({ role: 'button', name: texts['a.activateRules'], within: '.rules' });
+  await page.sees(texts['u.waits'], '.rules');
+
+  const second = await world().staff('demo-shop', 'demo-admin', 'en');
+  await goTo(second, 'en', 's.approvals');
+  await second.click({ role: 'button', name: `${texts['a.decide']}:`, exact: false, within: 'main' });
+  await opened(second, 'en');
+  await second.sees(texts['q.missing'], 'dialog[open]');
+  await second.choose({ name: texts['l.approve'], within: 'dialog[open]' }, 'yes');
+  await second.click({ role: 'button', name: texts['u.send'], within: 'dialog[open]' });
+  await second.sees(texts['e.effect_missing'], 'dialog[open] .problem');
+  await second.click({ role: 'button', name: texts['q.make'], within: 'dialog[open]' });
+  await second.sees(texts['q.pastOnly'], 'dialog[open]');
+  assert.equal((await figures(second, 'dialog[open]'))[texts['q.different']], '0', 'nobody asked for it');
+  await second.click({ role: 'button', name: texts['u.send'], within: 'dialog[open]' });
+  await second.sees(texts['u.done'], 'dialog[open]');
+});

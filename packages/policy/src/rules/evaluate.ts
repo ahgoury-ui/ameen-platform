@@ -5,9 +5,9 @@
  */
 import { AUTH_LEVELS, type AuthLevel, type PolicyEffect, type PolicyReason, type PolicyRequest } from '@ameen/kernel';
 import { compareDecimal, parseDecimal } from '../decimal.js';
-import { ORDERED_VALUES, factsOf, fieldKind, type Facts, type FieldKind } from './fields.js';
+import { ORDERED_VALUES, UNTOLD, factsOf, fieldKind, type FactSettings, type Facts, type FieldKind } from './fields.js';
 import type { LoadedRuleSet } from './load.js';
-import type { Comparison, Condition, Rule } from './types.js';
+import type { Comparison, Condition, Rule, RuleSet } from './types.js';
 
 /** `undefined` is unknown. */
 export type Truth = boolean | undefined;
@@ -95,6 +95,7 @@ function contains(kind: FieldKind, fact: unknown, value: unknown, budget: Budget
 function compare({ field, op, value }: Comparison, facts: Facts, budget: Budget): Truth {
   spend(budget);
   const fact = facts(field);
+  if (fact === UNTOLD) return undefined;
   const present = fact !== undefined && fact !== null;
   if (op === 'exists') return present === value;
   if (!present) return undefined;
@@ -167,19 +168,23 @@ export interface RuleMatch {
 const authRank = (level: AuthLevel): number => AUTH_LEVELS.indexOf(level);
 
 /**
- * The rules that apply. A rule whose condition is true applies. A rule whose condition is unknown
+ * Whether a rule applies. A rule whose condition is true applies. A rule whose condition is unknown
  * applies when its effect restricts (leaving a fact out must not get a request past a restriction)
  * and does not apply when its effect is `allow` (what cannot be evaluated never allows). A `step_up`
  * rule asks for a level; it does not apply to a customer who is already at that level.
  */
+export function applies(rule: Rule, truth: Truth, level: AuthLevel): boolean {
+  if (truth === false || (truth === undefined && rule.effect === 'allow')) return false;
+  return rule.effect !== 'step_up' || authRank(level) < authRank(rule.requiredAuthLevel ?? 'step_up');
+}
+
+/** The rules that apply, in their order. */
 export function matchRules(rules: readonly Rule[], facts: Facts, request: PolicyRequest): RuleMatch[] {
   const matches: RuleMatch[] = [];
   const budget: Budget = { left: DECISION_BUDGET };
   for (const rule of rules) {
     const truth = evaluateCondition(rule.when, facts, budget);
-    if (truth === false || (truth === undefined && rule.effect === 'allow')) continue;
-    if (rule.effect === 'step_up' && authRank(request.customer.authLevel) >= authRank(rule.requiredAuthLevel ?? 'step_up')) continue;
-    matches.push({ rule, unevaluable: truth === undefined });
+    if (applies(rule, truth, request.customer.authLevel)) matches.push({ rule, unevaluable: truth === undefined });
   }
   return matches;
 }
@@ -194,14 +199,16 @@ export interface RuleOutcome {
 
 const MAX_REASONS = 8;
 
-/**
- * Evaluates the rules of a loaded set for a request at a moment. The most restrictive effect among
- * the applying rules wins (`EFFECT_PRECEDENCE`); with no applying rule, the set's default.
- */
-export function evaluateRules(loaded: LoadedRuleSet, request: PolicyRequest, atMs: number): RuleOutcome {
-  const { content } = loaded;
-  const facts = factsOf(request, atMs, { ...(content.timeZone === undefined ? {} : { timeZone: content.timeZone }), ...(content.amount === undefined ? {} : { amount: content.amount }) });
-  const matches = matchRules(content.rules, facts, request);
+/** What reading a fact needs to know of a rule set. */
+export const settingsOf = ({ timeZone, amount }: RuleSet): FactSettings => ({ ...(timeZone === undefined ? {} : { timeZone }), ...(amount === undefined ? {} : { amount }) });
+
+/** Evaluates the rules of a loaded set for a request at a moment. */
+export function evaluateRules({ content }: LoadedRuleSet, request: PolicyRequest, atMs: number): RuleOutcome {
+  return outcomeOf(content, matchRules(content.rules, factsOf(request, atMs, settingsOf(content)), request));
+}
+
+/** The most restrictive effect among the applying rules wins (`EFFECT_PRECEDENCE`); with no applying rule, the set's default. */
+export function outcomeOf(content: Pick<RuleSet, 'defaultEffect'>, matches: readonly RuleMatch[]): RuleOutcome {
   if (matches.length === 0) return { effect: content.defaultEffect ?? 'deny', rules: [], reasons: [{ code: 'no_rule_matched' }] };
   const effect = matches.map((match) => match.rule.effect).reduce(moreRestrictive);
   const winners = matches.filter((match) => match.rule.effect === effect);

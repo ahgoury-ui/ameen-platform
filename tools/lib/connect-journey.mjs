@@ -82,6 +82,8 @@ export async function connectSystem({ admin, second }, journey, pack) {
   const { at, draft, version } = await prepareSystem(admin, journey, pack);
   const { change } = await admin(`${at}/changes`, { version, reason: `connect ${journey.title}` });
   const shown = await second(`/changes/${change.id}`);
+  // Where customers were served before, nobody can approve rules whose effect on that was not looked at.
+  if (shown.effect?.state === 'missing') await second(`/changes/${change.id}/effect`, {});
   await second(`/changes/${change.id}/decision`, { approve: true });
   assert.equal((await admin(`/changes/${change.id}/apply`, {})).change.status, 'applied');
   return { id: draft.id, shown, change };

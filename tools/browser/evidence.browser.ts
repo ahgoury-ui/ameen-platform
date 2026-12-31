@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { verifyParcel } from '@ameen/trust';
 import type { Page } from './page.mjs';
-import { LANGUAGES, TEXTS, agreeAndApply, assertSound, browserWorld, goTo, send, settled } from './world.js';
+import { LANGUAGES, TEXTS, agreeAndApply, assertSound, browserWorld, goTo, send, opened, settled } from './world.js';
 
 const TENANT = { en: 'demo-bank', ar: 'demo-hotel' } as const;
 const world = browserWorld();
@@ -40,7 +40,7 @@ for (const language of LANGUAGES) {
     await goTo(page, language, 's.evidence');
     await assertSound(page, language, `evidence-${language}`);
     await page.click({ role: 'button', name: `${texts['a.clauses']}: GDPR`, exact: false, within: 'main' });
-    await settled(page, language);
+    await opened(page, language);
     await page.sees(texts['v.fit_not_met'], 'dialog[open]');
     await page.sees(texts['u.sources'], 'dialog[open]');
     await assertSound(page, language, `evidence-clauses-${language}`);

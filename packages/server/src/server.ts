@@ -172,7 +172,7 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   await closed;
   await Promise.all([monitor.stop(), caretaker.stop(), Promise.race([exported, pause(EXPORT_MS)])]);
   await Promise.race([modules.models.settled().then(() => modules.modelLife.settled()), pause(MODELS_MS)]);
-  const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000)])).every(Boolean);
+  const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000), Promise.race([modules.facts.settled().then(() => true), pause(5000).then(() => false)])])).every(Boolean);
   if (!written) log('error', 'server.records.unwritten', {});
   const { telemetry } = modules;
   const toldBy = performance.now() + TOLD_MS;

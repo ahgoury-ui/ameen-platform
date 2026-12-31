@@ -55,7 +55,7 @@ const permitted = (access: Access, actions: readonly Action[] = []): readonly Ac
 function blockFor(access: Access, block: Block): Block | undefined {
   const actions = permitted(access, block.actions);
   if (block.kind === 'ask') return actions.length === 0 ? undefined : { ...block, actions };
-  if (!access.may(block.read)) return undefined;
+  if (!access.may(block.read) || (block.kind === 'rules' && actions.length === 0)) return undefined;
   return block.kind === 'list' ? { ...block, actions, rowActions: permitted(access, block.rowActions) } : { ...block, actions };
 }
 
@@ -68,7 +68,7 @@ export function screensFor(screens: readonly Screen[], level: Screen['level'], a
 }
 
 /** Endpoints that are asked with a body and change nothing. */
-const LOOKS = ['/audit/verify', '/evidence/packs', '/platform/audit/verify', '/conversations/search', '/consent/lookup', '/bundle/compare', '/hosts/challenge', '/knowledge/search'];
+const LOOKS = ['/audit/verify', '/evidence/packs', '/platform/audit/verify', '/conversations/search', '/consent/lookup', '/bundle/compare', '/hosts/challenge', '/knowledge/search', '/policies/check'];
 
 /** Whether nothing on these screens changes anything: what an auditor sees. */
 export function isReadOnly(screens: readonly Screen[]): boolean {

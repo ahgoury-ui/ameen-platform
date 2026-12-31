@@ -3,7 +3,7 @@
  * whoever decides on it decides on the content, so the content is shown with it.
  */
 import { BINDING_KIND, CONNECTOR_KIND, type Registry } from '@ameen/action-gateway';
-import type { JsonObject } from '@ameen/kernel';
+import type { JsonObject, JsonValue } from '@ameen/kernel';
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type Permission } from '@ameen/identity';
 import { OVERLAY_KIND, readOverlay } from '@ameen/packs';
 import type { ChangeRequest } from '@ameen/policy';
@@ -14,6 +14,7 @@ import { CONNECT_KIND } from '../connect/publish.js';
 import { movesOf, type Move } from '../connect/routing.js';
 import type { Connecting } from '../connect/service.js';
 import type { ControlPlaneDeps } from '../deps.js';
+import type { Effects } from '../effects/index.js';
 import { CONSENT_KIND, MODELS_KIND, RETENTION_KIND, SECURITY_EXPORT_KIND } from '../kinds.js';
 import { ANSWER_KIND, SOURCE_KIND, answerContent, sourceContent } from '../knowledge/kinds.js';
 import type { PlatformKinds } from '../platform/kinds.js';
@@ -26,6 +27,7 @@ export interface ContentSources {
   readonly bundles: Bundles;
   readonly platformKinds: PlatformKinds;
   readonly connecting: Connecting;
+  readonly effects: Effects;
 }
 type Reader = (call: Call, payload: JsonObject) => Promise<ChangeContent | undefined>;
 /** Any one of the permissions with which the thing itself can be read, and what a change of it would do. */
@@ -94,6 +96,13 @@ export interface ChangeViews {
   of(call: Call, change: ChangeRequest): (ChangeRequest & { /** For whoever asked for an archive, as long as it is there. */ readonly fetchUntil?: string }) | ConcealedChange;
   /** What it would put in force and what is in force now, unless that is concealed from this caller or gone. */
   content(call: Call, change: ChangeRequest): Promise<ChangeContent | undefined>;
+}
+
+/** The rules a change would put in force, as far as whoever asks may see them. */
+export function rulesOf(content: ChangeContent | undefined): JsonValue | undefined {
+  if (content === undefined) return undefined;
+  const part = 'parts' in content ? (content.parts as readonly JsonObject[]).find((one) => one['part'] === 'policies') : (content as { readonly wanted: JsonValue });
+  return part?.['wanted' as never];
 }
 
 /** A change shows no more than the caller can read without it. One of a kind that is not listed here is concealed from everybody. */

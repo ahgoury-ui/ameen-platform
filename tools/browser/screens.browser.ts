@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from './page.mjs';
-import { LANGUAGES, PLATFORM, TEXTS, assertSound, browserWorld, goTo, keepPicture, settled, type Language } from './world.js';
+import { LANGUAGES, PLATFORM, TEXTS, assertSound, browserWorld, goTo, keepPicture, opened, settled, type Language } from './world.js';
 
 const world = browserWorld();
 const VISITS = [['demo-shop', 'demo-admin'], ['demo-shop', 'demo-auditor'], [PLATFORM, 'demo-owner']] as const;
@@ -45,7 +45,7 @@ async function formsOf(page: Page, language: Language, title: string): Promise<s
   const found: string[] = [];
   for (const name of new Set(await buttonsOf(page))) {
     await page.click({ role: 'button', name, within: 'main' });
-    await settled(page, language);
+    await opened(page, language);
     await keepPicture(page, `form-${language}-${title}-${name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 40)}`);
     found.push(...(await page.faults({ rightToLeft: language === 'ar' })).map((fault) => `${title} / ${name}: ${fault}`));
     if (!(await page.focused()).seen) found.push(`${title} / ${name}: nothing in the form has the keyboard`);

@@ -29,7 +29,7 @@ export interface Work {
 }
 
 /** One request of the wizard, put together like every other of the console. */
-export function requestFor(block: WizardBlock, id: string, row: Row, values: Row): { readonly action: Action; readonly path: string; readonly input: Row } {
+export function requestFor(block: Pick<WizardBlock, 'actions'>, id: string, row: Row, values: Row): { readonly action: Action; readonly path: string; readonly input: Row } {
   const action = block.actions.find((one) => one.id === id) as Action;
   // The wizard gives values and not typed texts: the fields are only what may be sent.
   const request = requestOf({ ...action, fields: [] }, {} as Typed, contextOf(row));

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from './page.mjs';
-import { TEXTS, agreeAndApply, assertSound, browserWorld, goTo, settled, type Language } from './world.js';
+import { TEXTS, agreeAndApply, asks, assertSound, browserWorld, goTo, settled, type Language } from './world.js';
 
 const world = browserWorld();
 interface Settled { readonly title: string; readonly phrases: string; readonly questions?: Readonly<Record<string, string>>; readonly leftOut?: readonly string[]; readonly reads?: true }
@@ -68,6 +68,8 @@ for (const language of ['en', 'ar'] as const) {
   const { name, kind, operations, say } = JOURNEYS[language];
   test(`${language}: ${name} is connected, tried, agreed to, and used by a customer`, { timeout: 180_000 }, async () => {
     const texts = TEXTS[language];
+    // Customers were served before: so the rules that come with it are approved over their effect, whoever ran before this.
+    await asks(world(), 'where is my order DS-20417?');
     const page = await world().staff('demo-shop', 'demo-admin', language);
     await goTo(page, language, 's.connect');
     await page.fill({ role: 'textbox', name: texts['c.draftTitle'] }, name);
@@ -110,7 +112,11 @@ for (const language of ['en', 'ar'] as const) {
     await page.sees(texts['c.sent']);
     await agreeAndApply(world(), language, { maker: page, where: 'demo-shop', checker: 'demo-admin-2', look: async (second) => {
       await second.sees(name, 'dialog[open]');
+      await second.sees(texts['q.missing'], 'dialog[open]');
       await assertSound(second, language, `wizard-${language}-decide`);
+      await second.click({ role: 'button', name: texts['q.make'], within: 'dialog[open]' });
+      await second.sees(texts['q.pastOnly'], 'dialog[open]');
+      await assertSound(second, language, `wizard-${language}-effect`);
     } });
     await settled(page, language);
     await used(language, JOURNEYS[language]);

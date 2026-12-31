@@ -134,7 +134,7 @@ A run of a workflow keeps the values it needs until it ends; the rest of its rec
 - A typed yes is tied to its question by when the message arrived (`receivedAt`), as the way in states it. A press is tied by the question's id.
 - The offline model classifies nothing. The evaluation run uses a keyword stub where rules leave a request open and counts those cases apart; they say nothing about a real model.
 - Text is sent whole, after it was checked, not token by token.
-- A workflow is followed only for a customer who is known by an id and is there in person. For anybody else, and in safe mode, no run begins: it is a route to its first action, as in format 1.
+- A workflow is followed only for a customer who is known by an id and is there in person. For anybody else, and in safe mode, no run begins, and the message goes to the first action of the workflow like any other request.
 - The customer hears of an approval only when they write again, unless the workflow notifies them through an action.
 
 ## Evaluations

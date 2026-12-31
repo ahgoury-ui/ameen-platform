@@ -77,7 +77,9 @@ test('what customers did on three channels, with a stop in between, is what is s
   const recounted = again.periods.find(({ period }) => period === month);
   assert.equal(recounted?.as, 'closed', 'counted from the first record on');
   const { models, ...figures } = recounted?.figures as Figures;
-  assert.deepEqual(figures, closed.figures, 'an exported ledger counts to what the tenant is shown');
+  const { voiceMinutes, ...shown } = closed.figures;
+  assert.equal(voiceMinutes, Math.ceil((heardMs + spokenMs) / MINUTE));
+  assert.deepEqual(figures, shown, 'an exported ledger counts to what the tenant is shown');
   assert.ok(Array.isArray(models));
 
   const bill = linesOf(PLAN as unknown as Plan, recounted?.figures as Figures);

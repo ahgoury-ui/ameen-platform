@@ -79,8 +79,8 @@ test('each tenant sees its own and nobody else\'s, and what models cost is for t
 
   const { items } = await ok(PLATFORM, 'demo-operator', '/platform/usage');
   assert.deepEqual(items.map(({ tenantId, plan }: any) => [tenantId, plan?.id ?? null]).sort(), [[HOTEL, null], [SHOP, 'harbour']]);
-  const [models] = items.find(({ tenantId }: any) => tenantId === SHOP).lastClosed.models;
-  assert.deepEqual([models.calls, models.inputTokens, models.outputTokens, models.costs], [2, 160, 40, { USD: '0.0006' }]);
+  const { models } = items.find(({ tenantId }: any) => tenantId === SHOP).lastClosed;
+  assert.deepEqual([models.calls, models.inputTokens, models.outputTokens, models.costs], [2, 160, 40, ['0.0006 USD']]);
 });
 
 test('what became of an invoice is said by a person of the operator, with a reason, and the tenant sees it', async (t) => {

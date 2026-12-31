@@ -1,5 +1,6 @@
 /** What a tenant used, as it is shown: to the tenant without what models cost the operator, and to the operator with it. */
 import { platformScope, type BillingPort, type JsonObject, type Tenant, type TenantScope } from '@ameen/kernel';
+import { addAmounts } from '@ameen/model-gateway';
 import type { CountState, Figures, PlanSet } from '@ameen/trust';
 import type { ControlPlaneDeps } from '../deps.js';
 import type { Tenants } from '../platform/tenants.js';
@@ -27,7 +28,18 @@ export interface UsageDeps extends ControlPlaneDeps {
 
 const json = (value: unknown): JsonObject => JSON.parse(JSON.stringify(value)) as JsonObject;
 /** What a model costs is a cost of the operator and no price of the tenant: it is in none of its pages about the plan. */
-const withoutModels = ({ models: _models, ...rest }: Figures): Omit<Figures, 'models'> => rest;
+const withoutModels = (all: Figures): object => {
+  const { models: _models, ...rest } = all;
+  return { ...rest, voiceMinutes: usedOf(all, 'voiceMinutes') };
+};
+const channelsOf = ({ messages }: Figures): readonly object[] => Object.entries(messages).map(([channel, count]) => ({ channel, messages: count }));
+/** What the calls to models of a period add up to: the statement about them may be in parts. */
+function modelsOf({ models }: Figures): object {
+  const sum = (name: 'calls' | 'inputTokens' | 'outputTokens' | 'unpriced'): number => models.reduce((total, part) => total + part[name], 0);
+  const costs: Record<string, string> = {};
+  for (const part of models) for (const [currency, cost] of Object.entries(part.costs)) costs[currency] = addAmounts(costs[currency] ?? '0', cost);
+  return { calls: sum('calls'), inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'), unpriced: sum('unpriced'), costs: Object.entries(costs).map(([currency, cost]) => `${cost} ${currency}`) };
+}
 const planOf = (set: PlanSet | undefined | null): PlanVersion | undefined => (set?.plan ? (set.plan as unknown as PlanVersion) : undefined);
 
 function measuresOf(plan: Plan, figures: Figures): readonly object[] {
@@ -48,10 +60,10 @@ async function overviewOf({ metering: { meter }, clock, voice, whatsapp }: Usage
   const [closed] = await meter.closed(scope, 1);
   return json({
     tenantId: tenant.id, name: tenant.displayName, status: tenant.status, period, figures: withoutModels(figures), measures: plan ? measuresOf(plan, figures) : [],
-    plan: plan ? { ...named(current), from: current?.from } : null, later: later.map((set) => ({ from: set.from, plan: named(set) })),
+    plan: plan ? { ...named(current), from: current?.from } : null, account: (plan && current?.account) ?? null, later: later.map((set) => ({ from: set.from, plan: named(set) })),
     // What is on although the plan has it not: it was on when the plan came, and nobody is cut off by that.
     beyondPlan: plan ? FEATURES.filter((feature) => on[feature] && !plan.features.includes(feature)) : [],
-    lastClosed: closed ? { period: closed.period, models: closed.figures.models } : null,
+    lastClosed: closed ? { period: closed.period, models: modelsOf(closed.figures) } : null,
   });
 }
 
@@ -95,7 +107,7 @@ export function createTenantUsage(deps: UsageDeps, tenants: Pick<Tenants, 'insid
       const { period, figures, ends } = runningOf(state, clock.now());
       const { current, later } = plansOf(state, period);
       const plan = planOf(current);
-      return json({ plan: plan ?? null, since: plan ? current?.from : null, later: later.map((set) => ({ from: set.from, plan: planOf(set) ?? null })), period, ends, complete, figures: withoutModels(figures), measures: plan ? measuresOf(plan, figures) : [], ...(plan ? { soFar: linesOf(plan, figures) } : {}) });
+      return json({ plan: plan ?? null, since: plan ? current?.from : null, later: later.map((set) => ({ from: set.from, plan: planOf(set) ?? null })), period, ends, complete, figures: withoutModels(figures), channels: channelsOf(figures), measures: plan ? measuresOf(plan, figures) : [], ...(plan ? { soFar: linesOf(plan, figures) } : {}) });
     },
     async periods(scope) {
       const made = await invoicesOf(scope);
@@ -103,7 +115,8 @@ export function createTenantUsage(deps: UsageDeps, tenants: Pick<Tenants, 'insid
         const plan = planOf(set);
         return { period, closedAt, record: sequence, figures: withoutModels(figures), plan: plan ? { id: plan.id, version: plan.version, title: plan.title } : null, bill: plan ? linesOf(plan, figures) : null, invoice: made.get(period) ?? null };
       });
-      return json({ items });
+      // Once more line by line, as an invoice has them.
+      return json({ items, lines: items.flatMap(({ period, bill }) => (bill?.lines ?? []).map((line) => ({ period, currency: bill?.currency, ...line }))) });
     },
     overview: async (tenant) => tenants.inside(tenant, (scope) => overviewOf(deps, tenant, scope)),
   } satisfies TenantUsage);

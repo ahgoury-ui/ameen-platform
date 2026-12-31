@@ -2480,10 +2480,6 @@
           "name": "nothing that names a customer outlives the index by which an erasure finds it: every place of a call has an end, and the index has the last"
         },
         {
-          "file": "apps/widget/tests/telephone.test.ts",
-          "name": "without a number nothing of it is there; what belongs to an earlier conversation is not shown, and a second press takes the digits away"
-        },
-        {
           "file": "packages/server/tests/call-parts.test.ts",
           "name": "digits are for one step of one call: looked at again there they are still good, in another call they are not, before they are removed too"
         },
@@ -2512,7 +2508,7 @@
           "name": "an erasure that begins while a step is worked on ends the call, also before it has reached the call, and the answer is told to nobody"
         }
       ],
-      "limits": "Whoever is talked into reading the digits out signs a stranger in. The page says so before it shows them, and the digits never give the level of a fresh proof."
+      "limits": "Whoever is talked into telling the digits signs a stranger in. The digits never give the level of a fresh proof."
     },
     {
       "id": "edge-console-sign-in",
@@ -2719,6 +2715,30 @@
         }
       ],
       "limits": "The real microphone of a browser is tried by the browser tests (tools/browser/voice.browser.ts), which are no part of these results."
+    },
+    {
+      "id": "apps-call-digits",
+      "title": "The digits that sign a customer in to a call are shown only after the page said what they are for and that nobody asks for them, and are gone when they are no longer good",
+      "layer": "apps",
+      "stride": [
+        "spoofing",
+        "information_disclosure"
+      ],
+      "tests": [
+        {
+          "file": "apps/widget/tests/telephone.test.ts",
+          "name": "without a number nothing of it is there; what belongs to an earlier conversation is not shown, and a second press takes the digits away"
+        },
+        {
+          "file": "apps/widget/tests/telephone.test.ts",
+          "name": "en: before the digits stands what they are for; then they are shown for as long as they are good"
+        },
+        {
+          "file": "apps/widget/tests/telephone.test.ts",
+          "name": "ar: before the digits stands what they are for; then they are shown for as long as they are good"
+        }
+      ],
+      "limits": "Whoever reads the warning and tells the digits all the same signs a stranger in to a call."
     },
     {
       "id": "apps-screens",

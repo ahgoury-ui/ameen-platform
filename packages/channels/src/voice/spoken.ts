@@ -21,10 +21,13 @@ const RATHER_WORDS = new Set(['ALL', 'TOP', 'CUP', 'MOP', 'GEL']);
 const NUMBER = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
 const END = String.raw`(?![\p{L}\p{N}]|[.,]\d)`;
 const START = String.raw`(?<![\p{L}\p{N}]|\d[.,])`;
+const BETWEEN = String.raw`(?:-|[ \u00a0]?\u2013[ \u00a0]?)`;
 const PIECES = new RegExp([
   String.raw`(?<url>https?:\/\/[^\s)»”"]+)`,
   String.raw`(?:[*•●]{2,}|(?<![\p{L}\p{N}])[xX]{4,})(?:[ -]?[*•●xX]{2,})*[ -]?(?<masked>\d{2,6})${END}`,
   String.raw`${START}(?<date>\d{4}-\d{2}-\d{2})(?:T(?<time>\d{2}:\d{2})(?<seconds>:\d{2}(?:\.\d+)?)?(?<zone>Z|[+-]\d{2}:\d{2})?)?${END}`,
+  String.raw`${START}(?<rangeCode>[A-Z]{3})[ \u00a0]?(?<low>${NUMBER})${BETWEEN}(?<high>${NUMBER})${END}`,
+  String.raw`${START}(?<lowFirst>${NUMBER})${BETWEEN}(?<highFirst>${NUMBER})[ \u00a0]?(?<codeLast>[A-Z]{3})${END}`,
   String.raw`${START}(?<codeBefore>[A-Z]{3})[ \u00a0]?(?<sumAfter>-?(?:${NUMBER}))${END}`,
   String.raw`${START}(?<sumBefore>${NUMBER})[ \u00a0]?(?<codeAfter>[A-Z]{3})${END}`,
   String.raw`${START}(?<name>\p{Script=Latin}[\p{Script=Latin}\d]*(?:-[\p{Script=Latin}\d]+)*)${END}`,
@@ -35,8 +38,19 @@ const PIECES = new RegExp([
 const plain = (number: string): string => number.replaceAll(',', '').replace(/\.0+$/, '');
 const spelled = (run: string): string => [...run].join(' ');
 
+/**
+ * Whether it is surely a sum: written with exactly the decimals of its currency, or with groups
+ * where that has none. "TRY 3 times" and "24 CAD drawings" are none, and what may be either is
+ * said as it is written.
+ */
+function isSum(code: string, sum: string): boolean {
+  if (!CURRENCIES.has(code) || RATHER_WORDS.has(code)) return false;
+  const digits = new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits;
+  return digits === 0 ? /^-?\d{1,3}(?:,\d{3})+$/.test(sum) : (/\.(\d+)$/.exec(sum)?.[1]?.length ?? 0) === digits;
+}
+
 function money(code: string, sum: string, language: string, whole: string): string {
-  if (!CURRENCIES.has(code) || RATHER_WORDS.has(code)) return whole.replace(sum, plain(sum));
+  if (!isSum(code, sum)) return whole.replace(sum, plain(sum));
   const number = plain(sum);
   const digits = /\.(\d+)$/.exec(number)?.[1]?.length ?? 0;
   const format = new Intl.NumberFormat(language, { style: 'currency', currency: code, currencyDisplay: 'name', useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -59,7 +73,7 @@ function named(name: string): string {
 function said(line: string, locale: string, link: 'link' | 'linkCall'): string {
   const language = `${isArabic(locale) ? 'ar' : 'en'}-u-nu-latn`;
   return line.replace(PIECES, (whole: string, ...found: unknown[]) => {
-    const { url, masked, date, time, seconds, zone, codeBefore, sumAfter, codeAfter, sumBefore, name, grouped, long } = found.at(-1) as Record<string, string | undefined>;
+    const { url, masked, date, time, seconds, zone, rangeCode, low, high, lowFirst, highFirst, codeLast, codeBefore, sumAfter, codeAfter, sumBefore, name, grouped, long } = found.at(-1) as Record<string, string | undefined>;
     if (url !== undefined) return voiceWords(link, locale);
     if (masked !== undefined) return `${voiceWords('ending', locale)} ${spelled(masked)}`;
     if (date !== undefined) {
@@ -68,6 +82,8 @@ function said(line: string, locale: string, link: 'link' | 'linkCall'): string {
       const clock = time === undefined ? '' : `, ${time}${seconds === undefined || /^:00(?:\.0+)?$/.test(seconds) ? '' : seconds}${zone === undefined ? '' : ` UTC${zone === 'Z' ? '' : ` ${zone}`}`}`;
       return `${day}${clock}`;
     }
+    const [code, from, to] = [rangeCode ?? codeLast, low ?? lowFirst, high ?? highFirst];
+    if (code !== undefined && from !== undefined && to !== undefined) return isSum(code, from) && isSum(code, to) ? `${plain(from)} ${voiceWords('upTo', locale)} ${money(code, to, language, to)}` : whole;
     if (codeBefore !== undefined && sumAfter !== undefined) return money(codeBefore, sumAfter, language, whole);
     if (codeAfter !== undefined && sumBefore !== undefined) return money(codeAfter, sumBefore, language, whole);
     if (name !== undefined) return named(name);

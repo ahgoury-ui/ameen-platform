@@ -5,7 +5,7 @@
  * tried on a real provider. It is given the sound or the words, the language, and nothing about
  * the tenant, the customer or the conversation.
  */
-import type { Outbound, TransportReply } from '@ameen/action-gateway';
+import { isPublicAddress, type Outbound, type TransportReply } from '@ameen/action-gateway';
 import { ErrorCodes, PlatformError, type HeardWords, type SecretRef, type SecretsPort, type SpeechPort, type TenantScope } from '@ameen/kernel';
 import type { CertaintyForm, SpeechProvider } from './providers.js';
 
@@ -22,6 +22,8 @@ export interface HttpSpeechDeps {
   readonly outbound: Pick<Outbound, 'check' | 'send'>;
   /** Of the operator: the key is theirs. */
   readonly secrets: Pick<SecretsPort, 'resolve'> & { readonly forget: (ref: SecretRef) => void };
+  /** Then a key and what customers say do not go over the open network unencrypted. */
+  readonly production: boolean;
   /** Letters that are in no sound by chance. */
   readonly newBoundary: () => string;
 }
@@ -43,28 +45,33 @@ export function formOf(boundary: string, fields: readonly (readonly [string, str
   return whole;
 }
 
-const numbers = (list: unknown, name: string): number[] => (Array.isArray(list) ? list.map((one) => Number((one as Record<string, unknown> | null)?.[name])) : []);
-const bounded = (value: number): number | undefined => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : undefined);
+/** Only numbers are numbers: of `null`, an empty text and an empty list JavaScript would make 0, which here is the greatest certainty there is. */
+function numbers(list: unknown, name: string, least: number, most: number): number[] | undefined {
+  if (!Array.isArray(list) || list.length === 0) return undefined;
+  const found = list.map((one) => (one as Record<string, unknown> | null)?.[name]);
+  return found.every((value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most) ? found : undefined;
+}
 
-/** How sure it was, from what the form gives: the mean over its tokens, or the least sure of its segments. Nothing when it does not say, or says something else. */
+/** How sure it was, from what the form gives: the mean over its tokens, or the least sure of its segments. Nothing when it does not say, or anything of it is not what the form has there. */
 export function certaintyOf(body: Readonly<Record<string, unknown>>, form: CertaintyForm): number | undefined {
   if (form === 'logprobs') {
-    const each = numbers(body['logprobs'], 'logprob');
-    return each.length === 0 ? undefined : bounded(Math.exp(each.reduce((sum, one) => sum + one, 0) / each.length));
+    const each = numbers(body['logprobs'], 'logprob', -Infinity, 0);
+    return each && Math.exp(each.reduce((sum, one) => sum + one, 0) / each.length);
   }
   if (form === 'segments') {
-    const [sure, silent] = [numbers(body['segments'], 'avg_logprob'), numbers(body['segments'], 'no_speech_prob')];
-    return sure.length === 0 ? undefined : bounded(Math.exp(Math.min(...sure)) * (1 - Math.max(...silent)));
+    const [sure, silent] = [numbers(body['segments'], 'avg_logprob', -Infinity, 0), numbers(body['segments'], 'no_speech_prob', 0, 1)];
+    return sure && silent && Math.exp(Math.min(...sure)) * (1 - Math.max(...silent));
   }
   return undefined;
 }
 
-export function createHttpSpeech({ provider, outbound, secrets, newBoundary }: HttpSpeechDeps): SpeechPort {
+export function createHttpSpeech({ provider, outbound, secrets, production, newBoundary }: HttpSpeechDeps): SpeechPort {
   const { address, keyRef, hears, speaks } = provider;
 
   async function post(scope: TenantScope, path: string, type: string, body: { readonly body: string } | { readonly bytes: Uint8Array }, { maxResponseBytes, timeoutMs }: { readonly maxResponseBytes: number; readonly timeoutMs: number }): Promise<TransportReply> {
-    const key = keyRef === undefined ? undefined : await secrets.resolve(scope, keyRef);
     const pinned = await outbound.check(scope.tenantId, `${address}${path}`);
+    if (production && pinned.scheme !== 'https' && isPublicAddress(pinned.address)) throw failed('a public address needs https');
+    const key = keyRef === undefined ? undefined : await secrets.resolve(scope, keyRef);
     const reply = await outbound.send(pinned, { method: 'POST', headers: { 'content-type': type, accept: '*/*', ...(key === undefined ? {} : { authorization: `Bearer ${key.reveal()}` }) }, ...body, maxResponseBytes, timeoutMs });
     // A key that was changed is read anew for the next request.
     if (reply.status === 401 && keyRef !== undefined) secrets.forget(keyRef);

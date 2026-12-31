@@ -87,6 +87,8 @@ export interface ConsentItem {
 export interface HeardWords {
   readonly text: string;
   readonly certainty?: number;
+  /** There with every text that is not empty. */
+  readonly proof?: string;
   readonly means?: 'go_on';
 }
 

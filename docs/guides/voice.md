@@ -22,7 +22,7 @@ Customers press a button in the chat of a tenant's site, speak, and hear the ans
 
    | | |
    |---|---|
-   | `address` | a server that has `POST /audio/transcriptions` and `POST /audio/speech` below it, in the form OpenAI documents. It may be a private address, such as a server of your own: naming it here opens it for speech and for nothing else |
+   | `address` | a server that has `POST /audio/transcriptions` and `POST /audio/speech` below it, in the form OpenAI documents. It may be a private address, such as a server of your own: naming it here opens it for speech and for nothing else. In production a public address must be `https`; a plain `http` one is refused at each use (`voice.provider.failed`) |
    | `region` | where it works on what it is given. Without it, a tenant whose data is bound to regions cannot choose it |
    | `keyRef` | where the key lies, never the key. Left out for a server that needs none |
    | `certainty` | how it says how sure it was: `logprobs`, `segments`, or `none`. **With `none` nothing it hears is taken for a yes**, and customers press the button |
@@ -56,6 +56,8 @@ The site has to come over **https**: no browser gives a microphone to another pa
 | one customer, or one address for those who have not signed in | 30 minutes a day, heard and spoken |
 | a tenant | the minutes it set, for all servers together |
 | an answer at once | about 600 letters, some forty seconds. A question is always whole |
+
+**What somebody can cost you who never agrees**: nothing of an answer is spoken for them, and nothing is heard. The notice is, before they agree; each server asks the provider for it once for a language and then has it. Whoever agreed can have answers of theirs read aloud again, up to their half hour, or that of their address.
 
 The minutes are counted before the provider is asked and stay counted when it fails; for what is spoken they are reckoned from the length of the text. In safe mode, while the tenant is stopped, and where its autonomy allows no model, nobody can speak.
 

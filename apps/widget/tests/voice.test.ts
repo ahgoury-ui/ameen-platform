@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Chat } from '../src/chat.js';
 import { Client, type Heard } from '../src/client.js';
-import { atSixteen, toBase64, waveOf, type Playing, type Sounds } from '../src/sounds.js';
+import { atSixteen, browserSounds, toBase64, waveOf, type Playing, type Sounds } from '../src/sounds.js';
 import { textsFor } from '../src/texts.js';
 import { FakeDocument, FakeElement, asDocument, tick } from './fake-dom.js';
 
@@ -58,10 +58,10 @@ async function room(opened: object = OPENED, sounds = true): Promise<Room> {
       return { drop: off, finish: () => (off(), 'c291bmQ=') };
     },
     async play(sound): Promise<Playing> {
-      let ends: (whole: boolean) => void = () => undefined;
-      const one = { sound, stopped: false, end: async () => (ends(true), tick()) };
+      let ends: () => void = () => undefined;
+      const one = { sound, stopped: false, end: async () => (ends(), tick()) };
       played.push(one);
-      return { ended: new Promise((resolve) => void (ends = resolve)), stop: () => (one.stopped = true, ends(false)) };
+      return { ended: new Promise((resolve) => void (ends = resolve)), stop: () => (one.stopped = true, ends()) };
     },
   };
   const chat = new Chat({ document: asDocument(document), client, onClose: () => undefined, ...(sounds ? { sounds: box } : {}), later: (ms, work) => {
@@ -80,14 +80,19 @@ async function room(opened: object = OPENED, sounds = true): Promise<Room> {
       played.length = 0;
     },
     async say(heard, reply = answer()) {
-      answers.set('/v1/voice/listen', [() => json(heard)]);
+      answers.set('/v1/voice/listen', [() => json({ proof: 'proof-of-it', ...heard })]);
       answers.set('/v1/chat/stream', [() => done(reply)]);
       await press('Talk');
       await press('Stop and send');
     },
   };
 }
-const heardIn = (asked: Room['asked']): Heard | undefined => asked.findLast(({ path }) => path === '/v1/chat/stream')?.body.input.heard;
+/** What was said of the words, beside the proof, which always goes back as it came. */
+function heardIn(asked: Room['asked']): Omit<Heard, 'proof'> {
+  const { proof, ...rest } = asked.findLast(({ path }) => path === '/v1/chat/stream')?.body.input.heard as Heard;
+  assert.equal(proof, 'proof-of-it');
+  return rest;
+}
 const barText = ({ bar }: Room): string => bar().all('p').map(({ textContent }) => textContent).join('');
 
 test('without voice at the tenant, or without a microphone in the browser, nothing of it is there', async () => {
@@ -119,7 +124,7 @@ test('what was understood stands in the conversation and goes the way of a messa
   await one.say({ text: 'where is my order', certainty: 0.9 }, answer({ text: 'It is on its way.' }));
   assert.equal(one.microphone.on, false);
   assert.deepEqual(one.asked.find(({ path }) => path === '/v1/voice/listen')?.body, { sessionId: 's_1', locale: 'en', sound: 'c291bmQ=' });
-  assert.deepEqual(one.asked.find(({ path }) => path === '/v1/chat/stream')?.body.input, { kind: 'text', text: 'where is my order', heard: { certainty: 0.9 } });
+  assert.deepEqual(one.asked.find(({ path }) => path === '/v1/chat/stream')?.body.input, { kind: 'text', text: 'where is my order', heard: { proof: 'proof-of-it', certainty: 0.9 } });
   assert.match(one.page.textContent, /where is my orderIt is on its way\./);
   assert.deepEqual(one.played.map(({ sound }) => sound), ['turn_1/0']);
   const [field] = one.document.body.all('textarea') as [FakeElement];
@@ -229,6 +234,42 @@ test('the microphone goes off when the chat is hidden, at the longest time, and 
   understood(json({ text: 'pay everything', certainty: 1 }));
   await tick();
   assert.equal(one.asked.some(({ path }) => path === '/v1/chat/stream'), false, 'nothing is sent for somebody who closed the chat');
+});
+
+test('its own close button and Escape turn the microphone off at once, whether or not the page around it answers', async () => {
+  for (const close of [(one: Room) => one.page.all('button').find(({ className }) => className === 'close')?.click(), (one: Room) => one.document.dispatch('keydown', { key: 'Escape' })]) {
+    const one = await room();
+    await one.agree();
+    await one.press('Talk');
+    assert.equal(one.microphone.on, true);
+    close(one);
+    assert.equal(one.microphone.on, false);
+  }
+});
+
+test('whatever fails once the browser gave the microphone, it does not stay on', async () => {
+  for (const [what, fails] of [['the recorder is not loaded', 'module'], ['the recorder is not made', 'node'], ['the sound has no source', 'source']] as const) {
+    let stopped = 0;
+    const boom = (): never => {
+      throw new Error(what);
+    };
+    const window = {
+      navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => (stopped += 1) }] }) } },
+      AudioContext: class {
+        state = 'running';
+        audioWorklet = { addModule: async () => (fails === 'module' ? boom() : undefined) };
+        createMediaStreamSource = () => (fails === 'source' ? boom() : { connect: () => undefined, disconnect: () => undefined });
+      },
+      AudioWorkletNode: class {
+        port = { onmessage: null };
+        constructor() {
+          if (fails === 'node') boom();
+        }
+      },
+    } as unknown as Window & typeof globalThis;
+    await assert.rejects(browserSounds(window)?.record() as Promise<unknown>, new RegExp(what));
+    assert.equal(stopped, 1, what);
+  }
 });
 
 test('answers are not read aloud when the customer does not want it, and nothing is lost by that', async () => {

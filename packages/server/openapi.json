@@ -561,7 +561,7 @@
       "post": {
         "operationId": "listen",
         "summary": "Make text of what was said",
-        "description": "The sound is made into text, and is kept nowhere. Nothing is answered: send the text to /v1/chat like anything written, with what is said here of its certainty.",
+        "description": "The sound is made into text, and is kept nowhere. Nothing is answered: send the text to /v1/chat as it is, with the certainty and the proof that are given here, at once and as one message.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1275,8 +1275,15 @@
             "type": "object",
             "additionalProperties": false,
             "description": "Given when the text was spoken.",
-            "required": [],
+            "required": [
+              "proof"
+            ],
             "properties": {
+              "proof": {
+                "type": "string",
+                "pattern": "^\\d{13,16}\\.[A-Za-z0-9_-]{16,64}\\.[A-Za-z0-9_-]{43,128}$",
+                "description": "As /v1/voice/listen gave it. It holds for this text, this certainty and this session, for two minutes and for one message. Without it the request is refused with 400, and with one that does not fit with 409."
+              },
               "certainty": {
                 "type": "number",
                 "minimum": 0,
@@ -1783,6 +1790,10 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1
+          },
+          "proof": {
+            "type": "string",
+            "description": "There with every text that is not empty. It goes back with the text, in `heard`."
           },
           "means": {
             "const": "go_on",

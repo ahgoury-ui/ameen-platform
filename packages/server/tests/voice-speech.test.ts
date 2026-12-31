@@ -1,6 +1,7 @@
 /** The parts of the voice that need no server: the sound as bytes, what a provider says of its certainty, and the operator's setting. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { voiceWords } from '@ameen/channels';
 import { cryptoRegistry, tenantScope, type SpeechPort } from '@ameen/kernel';
 import type { Visit } from '../src/http/enter.js';
 import { parseOperatorSettings } from '../src/settings.js';
@@ -8,6 +9,7 @@ import { madeUpSound, saidIn } from '../src/voice/offline.js';
 import { createVoice, type VoiceDeps, type VoiceVisits } from '../src/voice/index.js';
 import { ONE_CUSTOMER_MINUTES, createMinutes } from '../src/voice/minutes.js';
 import { certaintyOf } from '../src/voice/over-http.js';
+import { VOICE_PASSES } from '../src/voice/settings.js';
 import { speakersOf } from '../src/voice/speakers.js';
 import { makeWave, readWave, tone } from '../src/voice/wav.js';
 
@@ -35,9 +37,11 @@ test('certainty is what the provider says in the form it was set to, between 0 a
   const near = (value: number | undefined, wanted: number): void => assert.ok(Math.abs((value ?? -1) - wanted) < 1e-9, String(value));
   near(certaintyOf({ logprobs: [{ logprob: -0.1 }, { logprob: -0.3 }] }, 'logprobs'), Math.exp(-0.2));
   near(certaintyOf({ segments: [{ avg_logprob: -0.1, no_speech_prob: 0.2 }, { avg_logprob: -0.5, no_speech_prob: 0.5 }] }, 'segments'), Math.exp(-0.5) * 0.5);
-  near(certaintyOf({ logprobs: [{ logprob: 3 }] }, 'logprobs'), 1);
-  for (const body of [{}, { logprobs: [] }, { logprobs: [{}] }, { logprobs: 'sure' }, { logprobs: [null] }]) assert.equal(certaintyOf(body, 'logprobs'), undefined, JSON.stringify(body));
-  assert.equal(certaintyOf({ segments: [{ avg_logprob: -0.1 }] }, 'segments'), undefined);
+  near(certaintyOf({ logprobs: [{ logprob: 0 }] }, 'logprobs'), 1);
+  for (const body of [{}, { logprobs: [] }, { logprobs: [{}] }, { logprobs: 'sure' }, { logprobs: [null] }, ...[null, '', '0', '-0.1', [], [0], {}, true, 3, Number.NaN, Number.NEGATIVE_INFINITY].map((logprob) => ({ logprobs: [{ logprob: -0.1 }, { logprob }] }))]) assert.equal(certaintyOf(body, 'logprobs'), undefined, JSON.stringify(body));
+  for (const [avg_logprob, no_speech_prob] of [[-0.1, undefined], [-0.1, null], [-0.1, ''], [-0.1, []], [-0.1, '0'], [-0.1, -1], [-0.1, 2], [null, 0], ['', 0], [[], 0], [1, 0]]) {
+    assert.equal(certaintyOf({ segments: [{ avg_logprob: -0.1, no_speech_prob: 0 }, { avg_logprob, no_speech_prob }] }, 'segments'), undefined, JSON.stringify([avg_logprob, no_speech_prob]));
+  }
   assert.equal(certaintyOf({ certainty: 1, logprobs: [{ logprob: 0 }] }, 'none'), undefined);
 });
 
@@ -54,6 +58,36 @@ test('the operator names providers, with a reference in place of a key; the offl
   const deps = { transport: async () => Promise.reject(new Error('no')), resolver: async () => [], secrets: { resolve: async () => Promise.reject(new Error('no')), forget: () => undefined }, crypto: cryptoRegistry };
   assert.deepEqual(speakersOf(read({ near: good }), { ...deps, production: true }).map(({ name }) => name), ['near']);
   assert.deepEqual(speakersOf([], { ...deps, production: false }).map(({ name }) => name), ['offline']);
+});
+
+test('each customer is told what the second person approves that they are told', () => {
+  // What passes through the provider, what is kept and what is not, each in the words of the change and in those of the notice.
+  const said: Readonly<Record<'en' | 'ar', readonly (readonly [approved: RegExp, told: RegExp])[]>> = {
+    en: [[/The sound of what they say/, /What you say is made into text by a speech service/], [/the words of the answers with everything in them, pass through/, /answers that are read aloud to you pass through the same service, with everything in them/], [/keeps no sound/, /sound is not kept by us/], [/text of what was said is kept/, /text is kept and answered like anything you write/], [/has to agree/, /If you agree/]],
+    ar: [[/صوت ما يقولونه/, /تحوّل خدمة صوتية ما تقوله إلى نص/], [/وكلمات الإجابات بكل ما فيها/, /تمر الإجابات التي تُقرأ عليك بكل ما فيها عبر الخدمة نفسها/], [/لا تحتفظ المنصة بأي صوت/, /لا نحتفظ بالصوت/], [/يُحفظ نص ما قيل/, /يُحفظ النص ويُجاب عنه مثل أي رسالة تكتبها/], [/وعليه أن يوافق/, /إذا كنت موافقاً/]],
+  };
+  for (const [locale, claims] of Object.entries(said)) for (const [approved, told] of claims) {
+    assert.match(String(VOICE_PASSES[locale]), approved);
+    assert.match(voiceWords('notice', locale), told);
+  }
+});
+
+test('in production no key and no word goes to a public address in the clear', async () => {
+  const sent: string[] = [];
+  const say = async (address: string, at: string, production: boolean): Promise<unknown> => {
+    const [speaker] = speakersOf([{ name: 'near', address, hears: { model: 'ear', certainty: 'none' }, speaks: { model: 'mouth', voices: { en: 'calm' } } }], {
+      transport: async ({ url }) => (sent.push(url), { status: 200, headers: {}, body: makeWave(tone(1)) }), resolver: async () => [{ address: at, family: 4 }],
+      secrets: { resolve: async () => Promise.reject(new Error('no')), forget: () => undefined }, crypto: cryptoRegistry, production,
+    });
+    return speaker?.port.speak(tenantScope('demo-shop'), { text: 'x', locale: 'en' });
+  };
+  await assert.rejects(say('http://speech.example/v1', '93.184.215.20', true), { code: 'unavailable' });
+  assert.deepEqual(sent, []);
+  await say('https://speech.example/v1', '93.184.215.20', true);
+  // A server beside this one, in the operator's own network.
+  await say('http://speech.internal/v1', '10.0.0.7', true);
+  await say('http://speech.example/v1', '93.184.215.20', false);
+  assert.equal(sent.length, 3);
 });
 
 /** Counts as the store does. */
@@ -85,11 +119,12 @@ test('of a provider that fails nothing it was given is in the log, and a certain
   const kept = { version: 1, value: { provider: 'near', minutesPerDay: 60, on: true, changedAt: '' } };
   const voice = createVoice({
     speakers: [{ name: 'near', inside: true, port }],
-    kv: { get: async () => kept, increment: counter() }, crypto: cryptoRegistry, clock: { now: () => 0 }, log: (...entry: unknown[]) => void logged.push(entry), requiredConsent: [], mayCallModel: async () => true,
+    kv: { get: async () => kept, increment: counter() }, crypto: cryptoRegistry, clock: { now: () => 0 }, log: (...entry: unknown[]) => void logged.push(entry), requiredConsent: [], mayCallModel: async () => true, keys: { digest: async () => 'hmac-sha-256:x' },
   } as unknown as VoiceDeps).forVisits({ sessions: { check: async () => undefined, agreed: async () => true }, localeOf: () => 'en', onLimit: () => undefined } as unknown as VoiceVisits);
   const visit = { scope: tenantScope('demo-shop'), address: '192.0.2.1', principal: { kind: 'customer', id: 'anonymous', authLevel: 'anonymous' } } as unknown as Visit;
   const body = { sessionId: `s_${'a'.repeat(43)}`, sound: Buffer.from(makeWave(tone(1))).toString('base64') };
-  assert.deepEqual(await voice.listen(visit, body), { text: 'yes' }, 'so it can never be a yes');
+  const heard = await voice.listen(visit, body);
+  assert.deepEqual([heard['text'], heard['certainty']], ['yes', undefined], 'so it can never be a yes');
   hear = async () => Promise.reject(new Error('could not read: my card is 4111'));
   await assert.rejects(voice.listen(visit, body));
   assert.equal(logged.length, 1);

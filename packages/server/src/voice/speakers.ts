@@ -18,7 +18,7 @@ export function speakersOf(providers: readonly SpeechProvider[], { transport, re
   const made = providers.map((provider): Speaker => {
     // The operator named this address, so it may be a private one. What connectors may reach is not opened by it, nor the other way round.
     const outbound = createOutbound({ transport, resolver, allow: [{ origin: new URL(provider.address).origin }] });
-    return { name: provider.name, ...(provider.region === undefined ? {} : { region: provider.region }), port: createHttpSpeech({ provider, outbound, secrets, newBoundary: () => `part-${crypto.randomToken(24)}` }) };
+    return { name: provider.name, ...(provider.region === undefined ? {} : { region: provider.region }), port: createHttpSpeech({ provider, outbound, secrets, production, newBoundary: () => `part-${crypto.randomToken(24)}` }) };
   });
   return production ? made : [...made, { name: OFFLINE, inside: true, port: createOfflineSpeech() }];
 }

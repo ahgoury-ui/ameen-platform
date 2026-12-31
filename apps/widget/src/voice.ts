@@ -190,13 +190,13 @@ export class Voice {
     this.#state = 'hearing';
     this.#draw();
     try {
-      const { text, certainty, means } = await this.#options.client.listen(open.session, open.locale, recording.finish());
+      const { text, certainty, proof = '', means } = await this.#options.client.listen(open.session, open.locale, recording.finish());
       // Whoever closed the chat meanwhile said nothing.
       if (press !== this.#press) return;
       this.#state = 'idle';
       if (text === '') this.#tell(this.#texts.nothingHeard);
       else if (means === 'go_on' && this.#rest) void this.#goOn();
-      else this.#options.send(text, { ...(certainty === undefined ? {} : { certainty }), ...(after === undefined ? {} : { after }) });
+      else this.#options.send(text, { proof, ...(certainty === undefined ? {} : { certainty }), ...(after === undefined ? {} : { after }) });
     } catch (error) {
       if (press === this.#press) this.#failed(error);
     }
@@ -256,11 +256,12 @@ export class Voice {
         const next = 'turnId' in what && part + 1 < parts ? { turnId: what.turnId, part: part + 1 } : undefined;
         this.#playing = playing;
         this.#rest = whole ? undefined : next;
-        const toItsEnd = await playing.ended;
+        await playing.ended;
+        // What was cut off was cut off by something that began: a question in it was not heard to its end.
         if (over()) return;
         this.#playing = undefined;
         if (next && whole) wanted.push(next);
-        if (!next && toItsEnd) this.#heardToEnd = question;
+        if (!next) this.#heardToEnd = question;
       }
       this.#talking = false;
       this.#draw();

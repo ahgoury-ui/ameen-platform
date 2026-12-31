@@ -50,9 +50,14 @@ export class Chat {
 
   constructor(options: ChatOptions) {
     this.#options = options;
-    const { document, onClose } = options;
+    const { document } = options;
+    // The microphone is off at once, and not when the page around has answered.
+    const close = (): void => {
+      this.quiet();
+      options.onClose();
+    };
     this.#title = element(document, 'h2');
-    this.#close = element(document, 'button', { className: 'close', text: '×', attributes: { type: 'button' }, onClick: onClose });
+    this.#close = element(document, 'button', { className: 'close', text: '×', attributes: { type: 'button' }, onClick: close });
     this.#notice = element(document, 'p', { className: 'notice', attributes: { dir: 'auto' } });
     this.#log = element(document, 'main', { className: 'log', attributes: { role: 'log', 'aria-live': 'polite', tabindex: '0' } });
     this.#working = element(document, 'p', { className: 'working', attributes: { role: 'status' } });
@@ -70,7 +75,7 @@ export class Chat {
       this.#submit();
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') close();
     });
     const later = options.later ?? ((ms, work) => ((timer) => () => clearTimeout(timer))(setTimeout(work, ms)));
     this.#people = new People({

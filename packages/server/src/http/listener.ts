@@ -57,7 +57,8 @@ const METHODS: readonly string[] = TELEMETRY_ATTRIBUTES['http.request.method'];
 const BODY_MS = 10_000;
 
 function endpointsOf({ api, voice, streams, channel, log, bodyMs = BODY_MS }: ListenerOptions): Readonly<Record<(typeof ENDPOINTS)[number], Endpoint>> {
-  const json = (run: (visit: Visit, body: unknown) => Promise<unknown>, bytes?: number): Endpoint => async (visit, request, response) => {
+  const json = (run: (visit: Visit, body: unknown) => Promise<unknown>, bytes?: number, before?: (visit: Visit) => Promise<void>): Endpoint => async (visit, request, response) => {
+    await before?.(visit);
     // A sound is larger than anything written, and may come over a slow line.
     const body = await readJson(request, bytes ?? visit.limits.requestBytes, bytes === undefined ? bodyMs : 2 * bodyMs);
     sendJson(response, 200, await run(visit, body), { ...visit.cors, ...VARY });
@@ -69,7 +70,7 @@ function endpointsOf({ api, voice, streams, channel, log, bodyMs = BODY_MS }: Li
     'POST /v1/disclosure': json(api.disclosure),
     'POST /v1/consent': json(api.consentChange),
     'POST /v1/voice/start': json((visit, body) => voice.start(visit, body)),
-    'POST /v1/voice/listen': json((visit, body) => voice.listen(visit, body), LISTEN_BYTES),
+    'POST /v1/voice/listen': json((visit, body) => voice.listen(visit, body), LISTEN_BYTES, ({ scope }) => voice.mustBeOn(scope)),
     'POST /v1/voice/speak': json((visit, body) => voice.speak(visit, body)),
     'GET /v1/consent': async (visit, _request, response, url) => sendJson(response, 200, await api.consentStatus(visit, url.searchParams), { ...visit.cors, ...VARY }),
     'POST /v1/chat/stream': async (visit, request, response) => {

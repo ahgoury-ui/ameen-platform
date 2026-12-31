@@ -4,14 +4,16 @@ import { isArabic } from '../whatsapp/words.js';
 
 const WORDS = {
   notice: {
-    en: 'You can speak here. What you say is made into text by a speech service, and the text is answered like anything you write. The sound is not kept by us. If you agree, press “I agree”. You can also go on in writing.',
-    ar: 'يمكنك التحدث هنا. تحوّل خدمة صوتية ما تقوله إلى نص، ويُجاب عن النص مثل أي رسالة تكتبها. نحن لا نحتفظ بالصوت. إذا كنت موافقاً فاضغط «أوافق». يمكنك أيضاً المتابعة كتابةً.',
+    en: 'You can speak here. What you say is made into text by a speech service, and the text is kept and answered like anything you write. The answers that are read aloud to you pass through the same service, with everything in them. The sound is not kept by us. If you agree, press “I agree”. You can also go on in writing.',
+    ar: 'يمكنك التحدث هنا. تحوّل خدمة صوتية ما تقوله إلى نص، ويُحفظ النص ويُجاب عنه مثل أي رسالة تكتبها. تمر الإجابات التي تُقرأ عليك بكل ما فيها عبر الخدمة نفسها. نحن لا نحتفظ بالصوت. إذا كنت موافقاً فاضغط «أوافق». يمكنك أيضاً المتابعة كتابةً.',
   },
   working: { en: 'One moment, I am working on it.', ar: 'لحظة من فضلك، أعمل على طلبك.' },
   person: { en: 'A person wrote to you. You can read it in the chat.', ar: 'كتب لك أحد الموظفين. يمكنك قراءة رسالته في المحادثة.' },
   passedOn: { en: 'Your message was given to the person who answers you. The answer will stand in the chat.', ar: 'سُلّمت رسالتك إلى الموظف الذي يرد عليك. سيظهر الرد في المحادثة.' },
   goOn: { en: 'There is more. Say “go on” to hear it.', ar: 'هناك المزيد. قل «تابع» لسماعه.' },
   youCanSay: { en: 'You can say:', ar: 'يمكنك أن تقول:' },
+  /** Between the two ends of a range. */
+  upTo: { en: 'to', ar: 'إلى' },
   source: { en: 'This is from:', ar: 'المصدر:' },
   link: { en: 'the link in the chat', ar: 'الرابط في المحادثة' },
   // On a telephone there is no chat to look at.

@@ -39,8 +39,8 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
-| WP17 | Rules, workflows, human handoff | Opus | Fable | part A (rules editor, effect of a change) done 2026-12-31; part B (workflows) done 2026-12-31; part C (handoff) being designed on `wp-17c-handoff` | |
-| WP18 | WhatsApp and voice | Opus | Fable | not started | |
+| WP17 | Rules, workflows, human handoff | Opus | Fable | done 2026-12-31: part A (rules editor, effect of a change), part B (workflows), part C (handoff) | |
+| WP18 | WhatsApp and voice | Opus | Fable | part A (WhatsApp) being built on `wp-18a-whatsapp`; part B (voice) not started | |
 | WP19 | Product surface | Opus | Fable | not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
 
@@ -85,6 +85,16 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP17, part C — a person takes over — done 2026-12-31
+
+- **Built:** a request for a person is a case: a stream of events that one person has at a time, opened by policy, a limit, a workflow or the customer. While a person has it the assistant is silent. Staff find, take, answer, note, put back and end cases in the admin API and the console, with a summary from what is on record and suggested answers with their source; the widget shows where the request stands, what the person wrote and the way out; English and Arabic. Role `desk`. Off by default: queues are put in force by a change that a second person approves, who reads what is kept and for how long. Bank and hospitality packs are format 3 now. Cases reach erasure, retention, the archive and what a person is given.
+- **Acceptance:** a real server is killed while a request waits, right after the answer and while a message is on its way, on SQLite and on PostgreSQL: nothing is lost or there twice.
+- **Decisions:** 0123.
+- **Review:** Fable, three rounds. Round 1: 5, one blocking (text of an ended case stayed when its removal failed once). Round 2: 3, one blocking (an unread message of an old case hid the answers in a new one). Round 3: fit to merge, 2 small ones fixed. After that GitHub's run found one more by chance: a turn that read a case between the two steps of its erasure took it for a live one, and a trace stayed. Reproduced with the order forced (2 of 90 rounds before, 0 of 90 after), fixed, and reviewed: "fit to merge" on `5af2efd`.
+- **Checks:** GitHub 9 of 9 on `5af2efd` (run 52974039666: 5,030 pass, 0 fail, 1 skipped, PostgreSQL included). Local, in parts: on `55a0889` all stages up to the store mutations (4,623 pass, 0 fail, 20 skipped) and 55 of 56 browser tests (one ran out of time while PostgreSQL runs of the same laptop were going); on `5af2efd` 56 of 56 browser tests, 141 tests of cases and all other stages; chart and clouds only on GitHub. A test of the restore drill failed here once: its customers met the limit on requests on a fast machine; its limit is raised, nothing else.
+- **Known limits:** nobody is called when a case waits, staff have to have the list open; what a person told the customer is not known to the assistant afterwards; an answer of a person goes out as written, only forms of personal data are noticed (`person-words` in the threat model); no pack sets the retention rule `cases`; people behind one address share the limit on requests; after a policy escalation whose case could not be kept the turn still counts as handed off; servers have to be updated before the packs.
+- **Not tried:** the Arabic before a native speaker, the console with a screen reader, a real model that words the summary, a real channel that sends by itself (WP18).
 
 ### WP17, part B — workflows that outlive a process — done 2026-12-31
 

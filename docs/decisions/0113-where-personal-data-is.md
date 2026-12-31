@@ -27,7 +27,7 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guides [Trust](
 | `server.whatsapp.linked` | on which lines a customer signed in: digests | it is the way to the rest | yes | 49 hours after the sign-in |
 | `server.whatsapp.signins` | a sign-in that was begun from a link: digests, and the secrets of its exchange | no | yes | 10 minutes |
 | `server.whatsapp.busy`, the queue `server.whatsapp.lines` | which line is worked on: digests | no | no | minutes, or until the work is done |
-| `server.rate` | counters under digests | no | no | minutes, those of the voice two days; no way back to a person |
+| `server.rate` | counters under digests, and digests of proofs of spoken words that were used | no | no | minutes, those of the voice two days, a used proof one day; no way back to a person |
 | `policy.velocity` | how much of a limit a customer used | yes | **no**, and the answer says so | until the period of the limit is over. Otherwise an erasure would be a way around a limit |
 | `policy.facts` | what a rule could read of each decided request, for trying a change of rules on it ([0121](0121-the-effect-of-a-rule-change.md)): numbers, dates and choices by value, the customer and the session by digest, texts by name only | yes | yes | the rule `decision-facts`, and 90 days at most |
 | `model.usage` | tokens and cost of each call, by turn | yes | **no**, and the answer says so | the rule `usage`. It holds no text and no name; the way to the person is erased with the index |

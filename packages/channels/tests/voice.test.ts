@@ -30,6 +30,20 @@ test('what stands around a figure changes, and the figure does not', () => {
     ['See https://demo.example/a/2026?x=12 for more.', 'en', 'See the link in the chat for more.'],
     ['Open 09:00 to 18:00, 7 days, room A4, 5th floor, 24h', 'en', 'Open 09:00 to 18:00, 7 days, room A4, 5th floor, 24h.'],
     ['ALL 5 of them', 'en', 'ALL 5 of them.'],
+    // A word in capitals beside a count is no currency, and a sum of a range is said as one.
+    ['TRY 3 times', 'en', 'TRY 3 times.'],
+    ['TRY 1,000 times', 'en', 'TRY 1000 times.'],
+    ['24 CAD drawings', 'en', '24 CAD drawings.'],
+    ['24,000 CAD drawings', 'en', '24000 CAD drawings.'],
+    ['Fee: AED 500', 'en', 'Fee: AED 500.'],
+    ['USD 5-10', 'en', 'USD 5-10.'],
+    ['USD 5.00-10.00', 'en', '5 to 10 US dollars.'],
+    ['1,000.50 – 2,000.00 AED', 'en', '1000.50 to 2000 UAE dirhams.'],
+    ['من SAR 5.00-10.00', 'ar', 'من 5 إلى 10 ريال سعودي.'],
+    ['USD 5.00-10', 'en', 'USD 5.00-10.'],
+    ['Rate: USD 5.123', 'en', 'Rate: USD 5.123.'],
+    ['Price: KWD 5.250', 'en', 'Price: 5.250 Kuwaiti dinars.'],
+    ['Price: JPY 5,000', 'en', 'Price: 5000 Japanese yen.'],
     ['Which order?', 'en', 'Which order?'],
     ['Wrong date 2026-13-45', 'en', 'Wrong date 2026-13-45.'],
   ];
@@ -39,6 +53,11 @@ test('what stands around a figure changes, and the figure does not', () => {
   }
 });
 
+test('a sum with more digits than anybody says is read as it is written', () => {
+  const odd = `SAR 1.${'5'.repeat(120)}`;
+  assert.equal(spokenLine(odd, 'en'), `${odd}.`);
+});
+
 test('the reader of figures knows nothing of how they are said, and tells one from another', () => {
   assert.deepEqual(figuresOf('SAR 1,250.00 on 2026-12-28 at 14:30:00 for DS-20417, ١٢٫٥'), ['1250', '2026-12-28', '14:30', '20417', '12.5']);
   assert.deepEqual(figuresOf('1250 riyals on 28 December 2026 at 14:30 for D S, 2 0 4 1 7, 12.5'), ['1250', '2026-12-28', '14:30', '20417', '12.5']);
@@ -46,6 +65,8 @@ test('the reader of figures knows nothing of how they are said, and tells one fr
 });
 
 test('a line whose figures would not be the same is said as it is written', () => {
+  // Spelled, the first would run into the 5 after it; as a sum, the second would lose its zeros.
+  for (const line of ['Order 20417 5 items', 'Voucher AED 0075.00']) assert.equal(spokenLine(line, 'en'), `${line}.`);
   // Three groups in one that no rule reads right are left alone, whatever they become.
   for (const odd of ['1.2.3.4 is no number', 'SAR 1,25.0', 'v2,3,4', 'AB12-3456-X7 and 12,34,567']) {
     const spoken = spokenLine(odd, 'en');

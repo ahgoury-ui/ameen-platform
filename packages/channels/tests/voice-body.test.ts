@@ -5,11 +5,18 @@ import { readChatBody, readListenBody, readSpeakBody, readStartBody } from '../s
 
 const sessionId = 's_0123456789012345678901';
 
-test('a text that was spoken carries its certainty and the question before it, and nothing else', () => {
-  const read = (heard: unknown): unknown => readChatBody({ sessionId, idempotencyKey: 'key-12345', input: { kind: 'text', text: 'yes', heard } }).input;
-  assert.deepEqual(read({ certainty: 0.9, after: 'q_1' }), { kind: 'text', text: 'yes', heard: { certainty: 0.9, after: 'q_1' } });
-  assert.deepEqual(read({}), { kind: 'text', text: 'yes', heard: {} });
-  for (const bad of [{ certainty: 1.1 }, { certainty: -1 }, { certainty: '1' }, { certainty: null }, { after: '' }, { after: 1 }, { sure: true }, 'yes', [], null]) assert.throws(() => read(bad), { code: 'validation_failed' }, JSON.stringify(bad));
+const proof = `1767200000000.${'n'.repeat(22)}.${'m'.repeat(43)}`;
+
+test('a text that was spoken carries the proof of it, its certainty and the question before it, and nothing else', () => {
+  const read = (heard: unknown): unknown => {
+    const { input, proof: given } = readChatBody({ sessionId, idempotencyKey: 'key-12345', input: { kind: 'text', text: 'yes', heard } });
+    assert.equal(given, proof);
+    return input;
+  };
+  assert.deepEqual(read({ proof, certainty: 0.9, after: 'q_1' }), { kind: 'text', text: 'yes', heard: { certainty: 0.9, after: 'q_1' } });
+  assert.deepEqual(read({ proof }), { kind: 'text', text: 'yes', heard: {} });
+  assert.equal(readChatBody({ sessionId, idempotencyKey: 'key-12345', input: { kind: 'text', text: 'yes' } }).proof, undefined);
+  for (const bad of [{}, { certainty: 0.9 }, { proof: '' }, { proof: 1 }, { proof: 'x' }, ...[{ certainty: 1.1 }, { certainty: -1 }, { certainty: '1' }, { certainty: null }, { after: '' }, { after: 1 }, { sure: true }].map((one) => ({ proof, ...one })), 'yes', [], null]) assert.throws(() => read(bad), { code: 'validation_failed' }, JSON.stringify(bad));
   assert.throws(() => readChatBody({ sessionId, idempotencyKey: 'key-12345', input: { kind: 'ui_action', actionId: 'confirm', heard: {} } }), { code: 'validation_failed' });
 });
 

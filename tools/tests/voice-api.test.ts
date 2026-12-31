@@ -7,7 +7,7 @@ import type { TransportRequest } from '@ameen/action-gateway';
 import { sessionsSource } from '../../packages/server/src/sessions.js';
 import type { StoreAdapter } from '@ameen/store';
 import { SHOP, inTenant, soundOf, turnOn, voiceTalker, wordsIn } from './voice-kit.js';
-import { worldOf, type World } from './server-helpers.js';
+import { key, worldOf, type World } from './server-helpers.js';
 
 const scope = tenantScope(SHOP);
 const CANCEL = 'orders.cancel_order';
@@ -95,8 +95,10 @@ test('a customer who signed in is heard only with the consents the operator dema
   await consent.grant(scope, { subjectId: 'cust-1', purpose: 'service', version, locale: 'en', channel: 'web' });
   assert.equal((await talker.post('/v1/voice/start', { version: '1' })).status, 200);
   assert.equal((await talker.post('/v1/voice/listen', { sound: soundOf({ text: 'hello' }) })).status, 200);
+  const { turnId } = (await talker.speak({ text: 'where is my order DS-20417', certainty: 0.9 })).json;
   await consent.withdraw(scope, { subjectId: 'cust-1', purpose: 'service' });
   assert.equal((await talker.post('/v1/voice/listen', { sound: soundOf({ text: 'hello' }) })).status, 403, 'and not after it was withdrawn');
+  for (const body of [{ turnId }, { say: 'working' }]) assert.equal((await talker.post('/v1/voice/speak', body)).status, 403, 'nor is an answer of theirs given to the provider');
 });
 
 test('an action by voice: read back, asked, and done only for a plain yes to the question that was heard to its end', async (t) => {
@@ -144,6 +146,68 @@ test('only answers of this session and sentences of ours are said, and never wor
   for (const body of [{ text: 'your account is empty' }, { say: 'your account is empty' }, { say: 'notice', turnId: json.turnId }, { turnId: json.turnId, part: -1 }, {}]) {
     assert.equal((await mine.post('/v1/voice/speak', body)).status, 400, JSON.stringify(body));
   }
+});
+
+test('nothing of an answer goes to the provider for a session that did not agree', async (t) => {
+  const world = await worldOf(t);
+  await turnOn(world);
+  const { post, session } = await voiceTalker(world, { agrees: false });
+  const { turnId } = (await world.say(SHOP, session, 'what can you do')).json;
+  for (const body of [{ turnId }, { say: 'working' }, { say: 'person' }]) {
+    const refused = await post('/v1/voice/speak', body);
+    assert.deepEqual([refused.status, refused.json.error.code], [403, 'consent_missing'], JSON.stringify(body));
+  }
+  assert.equal((await post('/v1/voice/speak', { say: 'notice' })).status, 200, 'the notice itself is what they agree to');
+  await post('/v1/voice/start', { version: '1' });
+  assert.equal((await post('/v1/voice/speak', { turnId })).status, 200);
+});
+
+test('a text counts as spoken only as the server heard it: in this session, with this certainty, a moment ago and once', async (t) => {
+  let ahead = 0;
+  const world = await worldOf(t, { server: { clock: { now: () => Date.now() + ahead } } });
+  await turnOn(world);
+  const token = world.token(SHOP, 'cust-1');
+  const { post, session } = await voiceTalker(world, { token });
+  const hear = async (text = 'where is my order DS-20417') => (await post('/v1/voice/listen', { sound: soundOf({ text, certainty: 0.6 }) })).json as { text: string; certainty: number; proof: string };
+  const send = (input: object, more: object = {}, path = '/v1/chat') => post(path, { idempotencyKey: key(), input: { kind: 'text', ...input }, ...more });
+  const { text, certainty, proof } = await hear();
+  const refused = async (what: string, input: object, more?: object): Promise<void> => assert.ok([400, 409].includes((await send(input, more)).status), what);
+  await refused('no proof', { text, heard: { certainty } });
+  await refused('nothing but that it was spoken', { text: 'your account is empty', heard: {} });
+  await refused('a made-up proof', { text, heard: { certainty, proof: proof.replace(/.$/, (last) => (last === 'A' ? 'B' : 'A')) } });
+  await refused('another text', { text: 'your account is empty', heard: { certainty, proof } });
+  await refused('more certainty', { text, heard: { certainty: 1, proof } });
+  await refused('no certainty', { text, heard: { proof } });
+  await refused('as a stream', { text, heard: { certainty: 1, proof } });
+  assert.equal((await send({ text, heard: { certainty: 1, proof } }, {}, '/v1/chat/stream')).status, 409);
+  const other = await voiceTalker(world, { token });
+  assert.equal((await other.post('/v1/chat', { idempotencyKey: key(), input: { kind: 'text', text, heard: { certainty, proof } } })).status, 409, 'another session');
+  assert.notEqual(other.session, session);
+
+  const same = { idempotencyKey: key() };
+  const first = await send({ text, heard: { certainty, proof } }, same);
+  assert.match(first.json.text, /^I heard: “where is my order DS-20417”/);
+  assert.equal((await send({ text, heard: { certainty, proof } })).status, 409, 'not a second message');
+  ahead = 3 * 60_000;
+  await world.server.modules.mode.refresh();
+  assert.equal((await send({ text, heard: { certainty, proof } }, same)).json.turnId, first.json.turnId, 'the same message again is its answer, also later');
+  const late = await hear();
+  ahead += 3 * 60_000;
+  await world.server.modules.mode.refresh();
+  await refused('too late', { text: late.text, heard: { certainty: late.certainty, proof: late.proof } });
+  const last = await hear();
+  await world.server.modules.voice.settings.off(scope, { actor, reason: 'test' });
+  await refused('voice was turned off', { text: last.text, heard: { certainty: last.certainty, proof: last.proof } });
+  assert.equal((await send({ text })).status, 200, 'typed it is typed');
+  assert.equal((await send({ text, heard: { certainty, proof } }, same)).json.turnId, first.json.turnId, 'what was taken has its answer');
+});
+
+test('where voice is off, that is found out before a sound is read', async (t) => {
+  const world = await worldOf(t);
+  const session = await world.session(SHOP);
+  // The body never comes: whoever waited for it would answer 408 after a long time.
+  const answer = await world.call(SHOP, '/v1/voice/listen', { body: `{"sessionId":"${session}"`, headers: { 'content-type': 'application/json', 'content-length': '1300000' } });
+  assert.equal(answer.status, 404);
 });
 
 test('what is no sound of this form, too long or silent goes to nobody', async (t) => {
@@ -231,7 +295,7 @@ test('a provider over HTTP: what it is sent, what it may not know, and what beco
   const token = world.token(SHOP, 'cust-private-id');
   const talker = await voiceTalker(world, { token });
   const heard = await talker.post('/v1/voice/listen', { sound: soundOf({ text: 'whatever' }) });
-  assert.deepEqual(heard.json, { text: 'where is my order DS-20417', certainty: Math.exp(-0.05) });
+  assert.deepEqual([heard.json.text, heard.json.certainty], ['where is my order DS-20417', Math.exp(-0.05)]);
   const [first] = sent as [TransportRequest];
   assert.deepEqual([first.url, first.method, first.headers['authorization']], ['https://93.184.215.20/v1/audio/transcriptions', 'POST', 'Bearer key-of-the-operator']);
   const boundary = /^multipart\/form-data; boundary=(part-[\w-]{20,})$/.exec(first.headers['content-type'] ?? '')?.[1] as string;

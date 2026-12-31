@@ -7,8 +7,8 @@ export interface Recording {
 }
 export interface Playing {
   stop(): void;
-  /** Whether it came to its end by itself. */
-  readonly ended: Promise<boolean>;
+  /** When it came to its end, or was stopped. */
+  readonly ended: Promise<void>;
 }
 export interface Sounds {
   /** Asks for the microphone. Rejects when there is none, or when the customer does not want it. */
@@ -97,13 +97,16 @@ export function browserSounds(window: Window & typeof globalThis): Sounds | unde
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       const off = (): void => stream.getTracks().forEach((track) => track.stop());
       try {
-        await (loaded ??= audioContext.audioWorklet.addModule('/widget/recorder.js'));
+        await (loaded ??= audioContext.audioWorklet.addModule('/widget/recorder.js').catch((error: unknown) => {
+          loaded = undefined;
+          throw error;
+        }));
+        return recordingOf(window, audioContext, stream, off);
       } catch (error) {
-        loaded = undefined;
+        // Whatever fails once the microphone is on, it does not stay on without anybody being shown it.
         off();
         throw error;
       }
-      return recordingOf(window, audioContext, stream, off);
     },
     async play(sound) {
       const audioContext = await audio();
@@ -111,16 +114,9 @@ export function browserSounds(window: Window & typeof globalThis): Sounds | unde
       const source = audioContext.createBufferSource();
       source.buffer = await audioContext.decodeAudioData(bytes.buffer);
       source.connect(audioContext.destination);
-      let cut = false;
-      const ended = new Promise<boolean>((resolve) => void source.addEventListener('ended', () => resolve(!cut)));
+      const ended = new Promise<void>((resolve) => void source.addEventListener('ended', () => resolve()));
       source.start();
-      return {
-        ended,
-        stop() {
-          cut = true;
-          source.stop();
-        },
-      };
+      return { ended, stop: () => source.stop() };
     },
   };
 }

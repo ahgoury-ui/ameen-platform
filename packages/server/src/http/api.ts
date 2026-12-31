@@ -16,7 +16,7 @@ export interface ApiOptions {
   readonly consent: Trust['consent'];
   readonly requiredConsent: readonly string[];
   readonly web: Pick<WebSettingsStore, 'get'>;
-  readonly voice: Pick<VoiceApi, 'offer'>;
+  readonly voice: Pick<VoiceApi, 'offer' | 'proven'>;
 }
 
 export interface Api {
@@ -77,6 +77,7 @@ export function createApi(options: ApiOptions): Api {
     const { scope, tenant, principal, receivedAt } = visit;
     const erasureStamp = await sessions.check(scope, body.sessionId, principal);
     const { sessionId, idempotencyKey, input } = body;
+    await voice.proven(scope, body);
     const turn = await channel.toTurn(scope, { sessionId, idempotencyKey, input, locale: localeFor(tenant, body.locale), receivedAt }, principal);
     return erasureStamp === undefined ? turn : { ...turn, erasureStamp };
   }

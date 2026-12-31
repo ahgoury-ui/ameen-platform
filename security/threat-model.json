@@ -1831,6 +1831,10 @@
         },
         {
           "file": "tools/tests/voice-api.test.ts",
+          "name": "a text counts as spoken only as the server heard it: in this session, with this certainty, a moment ago and once"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
           "name": "an action by voice: read back, asked, and done only for a plain yes to the question that was heard to its end"
         },
         {
@@ -1846,7 +1850,7 @@
           "name": "the same script spoken: the same words, figures and choices, and the same receipts"
         }
       ],
-      "limits": "How sure it was is what the speech provider says of itself, and which question was heard to its end is what the page says. Nobody is recognised by their voice: whoever is at the device of somebody who signed in speaks as them."
+      "limits": "How sure it was is what the speech provider says of itself. Which question was heard to its end is what the page says; the text and its certainty are what the server heard. Nobody is recognised by their voice: whoever is at the device of somebody who signed in speaks as them."
     },
     {
       "id": "edge-limits",
@@ -2196,6 +2200,14 @@
       ],
       "tests": [
         {
+          "file": "packages/server/tests/voice-speech.test.ts",
+          "name": "in production no key and no word goes to a public address in the clear"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "where voice is off, that is found out before a sound is read"
+        },
+        {
           "file": "tools/tests/voice-api.test.ts",
           "name": "only answers of this session and sentences of ours are said, and never words of a client"
         },
@@ -2242,6 +2254,22 @@
         {
           "file": "tools/tests/voice-api.test.ts",
           "name": "the agreement holds for as long as the session, and an erasure in the moment of agreeing leaves nothing of it"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "nothing of an answer goes to the provider for a session that did not agree"
+        },
+        {
+          "file": "packages/server/tests/voice-speech.test.ts",
+          "name": "each customer is told what the second person approves that they are told"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "its own close button and Escape turn the microphone off at once, whether or not the page around it answers"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "whatever fails once the browser gave the microphone, it does not stay on"
         },
         {
           "file": "tools/tests/voice-api.test.ts",

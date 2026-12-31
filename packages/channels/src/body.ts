@@ -10,6 +10,8 @@ const KEY = /^[A-Za-z0-9._:-]{8,128}$/;
 export const LOCALE = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/;
 const ACTION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}\.\d{1,9}$/;
+/** What `listen` gave with a text: a time, a number of its own, and the tag over both. */
+const PROOF = /^\d{13,16}\.[A-Za-z0-9_-]{16,64}\.[A-Za-z0-9_-]{43,128}$/;
 const QUESTION = /^[\x21-\x7e]{1,256}$/;
 const PURPOSE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 const MAX_TEXT = 16_000;
@@ -21,6 +23,8 @@ export interface ChatBody {
   readonly idempotencyKey: string;
   readonly locale?: string;
   readonly input: TurnInput;
+  /** That the server heard the text itself. There whenever the input says that it was spoken. */
+  readonly proof?: string;
 }
 
 export interface SessionBody {
@@ -84,7 +88,7 @@ function isShallow(value: unknown): value is JsonValue {
 
 /** What a client says of a text that was spoken. Which of it counts for a yes is the engine's to decide. */
 function readHeard(value: unknown): Heard {
-  const fields = fieldsOf(value, 'input.heard', ['certainty', 'after']);
+  const fields = fieldsOf(value, 'input.heard', ['certainty', 'after', 'proof']);
   const { certainty } = fields;
   if (certainty !== undefined && !(typeof certainty === 'number' && certainty >= 0 && certainty <= 1)) throw invalidBody('input.heard.certainty');
   return { ...(certainty === undefined ? {} : { certainty: certainty as number }), ...optional(fields, 'after', QUESTION) };
@@ -108,7 +112,10 @@ function readInput(value: unknown): TurnInput {
 
 export function readChatBody(value: unknown): ChatBody {
   const fields = fieldsOf(value, 'body', ['sessionId', 'idempotencyKey', 'locale', 'input']);
-  return { sessionId: text(fields, 'sessionId', SESSION_ID), idempotencyKey: text(fields, 'idempotencyKey', KEY), ...optional(fields, 'locale', LOCALE), input: readInput(fields['input']) };
+  const input = readInput(fields['input']);
+  // It is for the server that takes the message, and no part of what was said.
+  const proof = input.kind === 'text' && input.heard ? { proof: text((fields['input'] as Fields)['heard'] as Fields, 'proof', PROOF) } : {};
+  return { sessionId: text(fields, 'sessionId', SESSION_ID), idempotencyKey: text(fields, 'idempotencyKey', KEY), ...optional(fields, 'locale', LOCALE), input, ...proof };
 }
 
 /**

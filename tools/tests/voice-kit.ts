@@ -47,8 +47,8 @@ export async function voiceTalker(world: World, { token, locale = 'en', agrees =
   const speak: VoiceTalker['speak'] = async (said, { listens = true, after = question } = {}) => {
     const { status, json: heard, text } = await post('/v1/voice/listen', { sound: soundOf(said), locale });
     assert.equal(status, 200, text);
-    const { text: words, certainty } = heard;
-    const turn = await post('/v1/chat', { idempotencyKey: key(), locale, input: { kind: 'text', text: words, heard: { ...(certainty === undefined ? {} : { certainty }), ...(after ? { after } : {}) } } });
+    const { text: words, certainty, proof } = heard;
+    const turn = await post('/v1/chat', { idempotencyKey: key(), locale, input: { kind: 'text', text: words, heard: { proof, ...(certainty === undefined ? {} : { certainty }), ...(after ? { after } : {}) } } });
     assert.equal(turn.status, 200, turn.text);
     const asked = (turn.json.ui as any[]).flatMap((card) => card.actions ?? []).find((action) => action.id === 'confirm')?.value?.question;
     const spoken = listens ? await hearAll(turn.json.turnId) : '';

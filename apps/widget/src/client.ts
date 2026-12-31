@@ -26,6 +26,8 @@ export class RequestFailed extends Error {
 export interface Heard {
   readonly certainty?: number;
   readonly after?: string;
+  /** What the server gave with the text. Without it the text is not taken as spoken. */
+  readonly proof: string;
 }
 /** Part of an answer, or a sentence of the platform by its name. */
 export type Say = { readonly turnId: string; readonly part: number } | { readonly say: 'notice' | 'working' | 'person' };

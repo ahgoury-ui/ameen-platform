@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { tenantScope, withTenant, platformScope, type JsonObject, type Tenant } from '@ameen/kernel';
 import type { TransportReply, TransportRequest } from '@ameen/action-gateway';
+import type { ServerOptions } from '@ameen/server';
 import { DEMO_TENANTS, demoStaff } from '../lib/demo.mjs';
 import { createCustomerPages } from '../lib/demo-customers.mjs';
 import { send, type Answer, type Call } from '../lib/http-client.mjs';
@@ -33,6 +34,8 @@ export interface Lines extends AdminWorld {
   /** Goes through the sign-in of a link and gives the digits its last page shows. */
   digitsOf(link: string, who: string): Promise<string>;
   readonly tenant: Tenant;
+  /** Signs a customer in on a telephone, by the link the assistant sends. */
+  enter(phone: SimulatedPhone, who: string): Promise<void>;
   readonly lineOf: (number: string) => Promise<string>;
   readonly sent: readonly TransportRequest[];
 }
@@ -42,11 +45,13 @@ export interface LinesOptions {
   readonly config?: Record<string, unknown>;
   readonly settings?: Record<string, unknown>;
   readonly statuses?: boolean;
+  readonly wrapStore?: ServerOptions['wrapStore'];
+  readonly tenants?: readonly (keyof typeof DEMO_TENANTS)[];
   /** Leaves the channel as it is in a new tenant. */
   readonly off?: boolean;
 }
 
-export async function lines(t: TestContext, { config = {}, settings = {}, statuses = true, off = false }: LinesOptions = {}): Promise<Lines> {
+export async function lines(t: TestContext, { config = {}, settings = {}, statuses = true, off = false, wrapStore, tenants = [SHOP] }: LinesOptions = {}): Promise<Lines> {
   let ahead = 0;
   const now = (): number => Date.now() + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 3600 });
@@ -69,7 +74,7 @@ export async function lines(t: TestContext, { config = {}, settings = {}, status
     if (answer === 'cut') throw new Error('the connection ended');
     return { status: answer.status, headers: { 'content-type': 'application/json' }, body: bytes(answer.body) };
   };
-  world = await adminWorld(t, { config, claims, settings: { tenantSecretPrefixes: { env: '{tenant}_' }, whatsappApi: PROVIDER, ...settings }, server: { environment: SECRETS, transport, clock: { now } } });
+  world = await adminWorld(t, { config, claims, tenants, settings: { tenantSecretPrefixes: { env: '{tenant}_' }, whatsappApi: PROVIDER, ...settings }, server: { environment: SECRETS, transport, clock: { now }, ...(wrapStore ? { wrapStore } : {}) } });
   const { server, signIn } = world;
   const customers = createCustomerPages({ ...signIn, token: (tenant, who, more = {}) => signIn.token(tenant, who, { ...claims(), ...more }) }, [SHOP], CUSTOMERS);
   const scope = tenantScope(SHOP);
@@ -93,31 +98,37 @@ export async function lines(t: TestContext, { config = {}, settings = {}, status
     return phone.received.slice(before);
   };
   const page: Lines['page'] = (path, call = {}) => send(server.address, host, path, call);
+  const write: Lines['write'] = (phone, text, more) => {
+    // Nobody writes in the second in which they read: the times of the provider have whole ones.
+    ahead += 2000;
+    return after(phone, () => phone.say(text, more));
+  };
+  const digitsOf: Lines['digitsOf'] = async (link, who) => {
+    const { pathname, search, searchParams } = new URL(link);
+    const first = await page(`${pathname}${search}`);
+    assert.equal(first.status, 200, first.text);
+    const form = new URLSearchParams({ code: searchParams.get('code') ?? '', issuer: /name="issuer" value="([^"]*)"/.exec(first.text)?.[1] ?? '' });
+    const begun = await page(pathname, { body: form.toString(), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: `http://${host}` } });
+    assert.equal(begun.status, 303, begun.text);
+    const chosen = customers.chosen(new URLSearchParams([...new URL(String(begun.headers.location)).searchParams, ['who', who]]));
+    const back = new URL(String(chosen.location));
+    const last = await page(`${back.pathname}${back.search}`, { headers: { cookie: String(begun.headers['set-cookie']?.[0]).split(';', 1)[0] as string } });
+    assert.equal(last.status, 200, last.text);
+    return (/class="digits"[^>]*>([\d ]+)</.exec(last.text)?.[1] ?? '').replace(' ', '');
+  };
   return {
-    ...world, simulator, customers, quiet, now, page, sent, tenant,
-    write: (phone, text, more) => {
-      // Nobody writes in the second in which they read: the times of the provider have whole ones.
-      ahead += 2000;
-      return after(phone, () => phone.say(text, more));
+    ...world, digitsOf, simulator, customers, quiet, now, page, sent, tenant,
+    write,
+    async enter(phone, who) {
+      const link = (await write(phone, 'where is my order DS-20417')).at(-1)?.url;
+      assert.ok(link, 'a link to sign in');
+      assert.match(said(await write(phone, await digitsOf(link, who))), /You are signed in here/);
     },
     press: (phone, title, on) => after(phone, () => phone.tap(title, on)),
     lineOf: (number) => withTenant(tenant, () => server.modules.whatsapp.find(scope, number)),
     async later(ms) {
       ahead += ms;
       await server.modules.mode.refresh();
-    },
-    async digitsOf(link, who) {
-      const { pathname, search, searchParams } = new URL(link);
-      const first = await page(`${pathname}${search}`);
-      assert.equal(first.status, 200, first.text);
-      const form = new URLSearchParams({ code: searchParams.get('code') ?? '', issuer: /name="issuer" value="([^"]*)"/.exec(first.text)?.[1] ?? '' });
-      const begun = await page(pathname, { body: form.toString(), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: `http://${host}` } });
-      assert.equal(begun.status, 303, begun.text);
-      const chosen = customers.chosen(new URLSearchParams([...new URL(String(begun.headers.location)).searchParams, ['who', who]]));
-      const back = new URL(String(chosen.location));
-      const last = await page(`${back.pathname}${back.search}`, { headers: { cookie: String(begun.headers['set-cookie']?.[0]).split(';', 1)[0] as string } });
-      assert.equal(last.status, 200, last.text);
-      return (/class="digits"[^>]*>([\d ]+)</.exec(last.text)?.[1] ?? '').replace(' ', '');
     },
   };
 }

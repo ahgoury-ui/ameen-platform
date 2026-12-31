@@ -46,7 +46,7 @@ const isWeb = (href: string | undefined): href is string => href !== undefined &
 /** A button's id: the card it belongs to and its place there. */
 export const buttonId = (card: string, index: number): string => `${card}.${index}`;
 export function readButtonId(id: string): { readonly card: string; readonly index: number } | undefined {
-  const found = /^([A-Za-z0-9_-]{8,64})\.(\d{1,3})$/.exec(id);
+  const found = /^([A-Za-z0-9_-]{8,64})\.(0|[1-9]\d{0,2})$/.exec(id);
   return found ? { card: found[1] as string, index: Number(found[2]) } : undefined;
 }
 

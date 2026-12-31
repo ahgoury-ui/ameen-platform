@@ -82,6 +82,7 @@ test('up to three short choices are buttons, and each carries what its press on 
   assert.deepEqual(message.buttons.map(({ title }) => title), ['Confirm', 'Cancel']);
   const [yes] = message.buttons;
   assert.deepEqual(readButtonId(yes?.id ?? ''), { card: shown.card?.id, index: 0 });
+  assert.equal(readButtonId(`${yes?.id}0`), undefined, 'a button has one name');
   assert.deepEqual(shown.card?.inputs, [{ kind: 'ui_action', actionId: 'confirm', value: { question: 'q1' } }, { kind: 'ui_action', actionId: 'cancel', value: { question: 'q1' } }]);
   assert.notEqual(show({ ui: [card(['A'], 'x')] }).card?.id, show({ ui: [card(['A'], 'x')] }).card?.id, 'the buttons of two answers have one id');
 });

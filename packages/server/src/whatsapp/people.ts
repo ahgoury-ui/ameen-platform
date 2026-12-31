@@ -20,6 +20,8 @@ const LINE = `${LINE_PREFIX}whatsapp:`;
 export type Pressed = TurnInput | { readonly kind: 'consent'; readonly purpose: string; readonly version: string; readonly locale: string; readonly granted: boolean };
 export interface KeptCard extends Omit<Card, 'inputs'> {
   readonly inputs: readonly Pressed[];
+  /** What was asked with them. It is asked again when nobody knows whether it arrived. */
+  readonly text?: string;
   /** The message that pressed one of them. It may be looked at again, any other comes too late. */
   readonly usedBy?: string;
 }

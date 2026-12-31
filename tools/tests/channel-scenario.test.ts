@@ -28,9 +28,7 @@ test('one script, the web and WhatsApp: the same words, figures and choices, and
 
   const phones = await lines(t);
   const phone = phones.simulator.phone('971500000001', 'AE.first');
-  const first = await phones.write(phone, 'where is my order DS-20417');
-  assert.equal(first.at(-1)?.kind, 'link', 'a number is no sign-in');
-  await phones.write(phone, await phones.digitsOf(String(first.at(-1)?.url), 'cust-1'));
+  await phones.enter(phone, 'cust-1');
   const heardOnPhone = (received: Awaited<ReturnType<typeof phones.write>>): Heard => ({ text: received.map(({ text }) => text).join('\n\n'), choices: received.flatMap(({ choices }) => choices.map(({ title }) => title)) });
   const onPhone: Talker = { name: 'whatsapp', say: async (text) => heardOnPhone(await phones.write(phone, text)), choose: async (label) => heardOnPhone(await phones.press(phone, label)), outcomes: (id) => phones.outcomes(SHOP, id) };
 

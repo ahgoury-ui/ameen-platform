@@ -9,7 +9,7 @@ import { ErrorCodes, tenantIdOf, type HandoffMessage, type Principal, type Tenan
 import type { Trust } from '@ameen/trust';
 import { replyOf, type Answers, type Reply } from './answers.js';
 import type { Item } from './inbox.js';
-import { signedInNow, type People, type Person, type Pressed } from './people.js';
+import { signedInNow, type KeptCard, type People, type Person, type Pressed } from './people.js';
 import type { SentRecord } from './sender.js';
 import { asksToSignOut, type Signing } from './signing.js';
 
@@ -100,8 +100,13 @@ class Talk {
     // Nothing was done yet: another turn runs, or its server stopped. The same turn twice is its answer.
     if (response.status === 'failed' && response.error?.code === ErrorCodes.UNAVAILABLE && response.error.retryable && response.turnId !== item.failedTurn && now() - item.seen < PATIENCE_MS) throw new NotNow(response.turnId);
     const missing = answer.known ? [] : [words('mayBeMissing', person.locale)];
-    const shown = channel.fromResponse(scope, response, [...missing, ...before]);
-    const reply = replyOf(shown, person.card, response.status === 'with_person');
+    const first = channel.fromResponse(scope, response, [...missing, ...before]);
+    // The question that still waits was told in the message that may be missing: its values are said again, beside its buttons.
+    const asked = questionOf(first.card) !== undefined && questionOf(first.card) === questionOf(person.card) ? person.card?.text : undefined;
+    const shown = asked === undefined || answer.known ? first : channel.fromResponse(scope, response, [...missing, ...before, asked]);
+    const said = replyOf(shown, person.card, response.status === 'with_person');
+    const text = asked ?? first.messages.findLast(({ kind }) => kind === 'buttons' || kind === 'list')?.text;
+    const reply = said.card && shown.card && text !== undefined ? { ...said, card: { ...said.card, text } } : said;
     const link = needsSignIn(response, caller) ? await this.#offer(scope, line, person) : [];
     return { ...reply, messages: [...reply.messages, ...link], turn: { startedAt: Date.parse(response.timings.startedAt) }, people: response.handoff?.messages ?? [] };
   }
@@ -177,6 +182,15 @@ class Talk {
 export function createTalk(deps: TalkDeps): (scope: TenantScope, line: string, person: Person, item: Item) => Promise<Outcome> {
   const talk = new Talk(deps);
   return (scope, line, person, item) => talk.answer(scope, line, person, item);
+}
+
+/** The question that the buttons of a card answer. */
+function questionOf(card: Pick<KeptCard, 'inputs'> | undefined): string | undefined {
+  for (const input of card?.inputs ?? []) {
+    const value = input.kind === 'ui_action' ? (input.value as { readonly question?: unknown } | null | undefined) : undefined;
+    if (typeof value?.question === 'string') return value.question;
+  }
+  return undefined;
 }
 
 /** Whether the answer was refused, or something is held back, only because nobody has signed in here. */

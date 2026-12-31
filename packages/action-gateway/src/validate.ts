@@ -91,8 +91,9 @@ function slotsProblem(action: ActionDef): string | undefined {
 /** The argument a bound slot gets, or the refusal. */
 function bound(sent: JsonValue | undefined, customer: CustomerRef): ArgumentCheck | string {
   const id = customer.id;
+  if (typeof id !== 'string' || id === '' || customer.authLevel === 'anonymous') return refuse('customer_not_identified', 'precondition', ErrorCodes.UNAUTHENTICATED);
   // The id of a line says which telephone it is. It is no customer of the tenant's systems, and is not given to them as one.
-  if (typeof id !== 'string' || id === '' || customer.authLevel === 'anonymous' || isLineId(id)) return refuse('customer_not_identified', 'precondition', ErrorCodes.UNAUTHENTICATED);
+  if (isLineId(id)) return refuse('customer_not_identified', 'precondition', ErrorCodes.UNAUTHENTICATED);
   // Another value than the caller's own is an attempt to reach someone else's data, whoever made it. It is refused and recorded, not corrected.
   if (sent !== undefined && sent !== null && sent !== id) return refuse('identity_argument_mismatch');
   return id;

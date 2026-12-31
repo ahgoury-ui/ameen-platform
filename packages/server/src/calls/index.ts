@@ -7,7 +7,7 @@ import {
 } from '@ameen/kernel';
 import type { Secrets } from '@ameen/model-gateway';
 import type { Trust } from '@ameen/trust';
-import { noticeOf } from '../http/api.js';
+import { currenciesOf, noticeOf } from '../http/api.js';
 import { originOf } from '../http/sign-in.js';
 import { errorFields, type Log } from '../log.js';
 import { CODE_MS, createCodes } from './codes.js';
@@ -118,7 +118,7 @@ export function createCalls(deps: CallsDeps): Calls {
   const codes = createCodes({ kv, keys, crypto, records, erasures, consent, requiredConsent, now, onOver: note.codesOver });
   const talk = new Talk({
     runtime: { run: (scope, request) => runtime().run(scope, request), stream: (scope, request) => runtime().stream(scope, request), messages: (scope, asked) => runtime().messages(scope, asked) }, codes, records, onAgreed: note.agreed,
-    stranger: (scope) => strangerOf(identity, scope),
+    stranger: (scope) => strangerOf(identity, scope), currenciesOf: (scope) => currenciesOf(packs, scope),
     notices: (scope) => Promise.all(languagesOf(currentTenant()).map(async (locale) => ({ locale, text: String((await noticeOf(packs, scope, locale))['text']) }))),
   });
   const steps = new Steps({

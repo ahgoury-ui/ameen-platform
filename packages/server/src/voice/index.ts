@@ -25,7 +25,8 @@ export const MOST_SECONDS = 30;
 export const LISTEN_BYTES = 1_400_000;
 /** A voice says about so many letters in a second. For the count only. */
 const LETTERS_PER_SECOND = 14;
-const FIXED_KEPT = 24;
+/** So many sentences of ours are kept as sound, for all tenants together. The one that was not wanted for longest goes first. */
+export const FIXED_KEPT = 96;
 
 /** One that hears and speaks in this deployment, whoever it is behind. */
 export interface Speaker {
@@ -58,6 +59,8 @@ export interface VoiceVisits {
   readonly localeOf: (visit: Visit, asked: string | undefined) => string;
   /** What this tenant tells customers about whom they talk to. */
   readonly disclosureOf: (scope: TenantScope, locale: string) => Promise<string>;
+  /** The currencies its packs count in: beside them a number is a sum, however it is written. */
+  readonly currenciesOf: (scope: TenantScope) => Promise<ReadonlySet<string>>;
   readonly onLimit: (scope: TenantScope) => void;
 }
 
@@ -198,16 +201,22 @@ class Speech implements VoiceApi {
       const text = what.say === 'notice' ? `${await this.#visits.disclosureOf(scope, locale)}\n${words}` : words;
       const key = `${ready.provider}\n${locale}\n${text}`;
       const kept = this.#fixed.get(key);
-      if (kept) return kept;
+      if (kept) {
+        this.#fixed.delete(key);
+        this.#fixed.set(key, kept);
+        return kept;
+      }
       const made = { ...(await this.#sound(visit, ready, text, locale)), part: 0, parts: 1, whole: false };
-      if (this.#fixed.size >= FIXED_KEPT) this.#fixed.clear();
+      this.#fixed.delete(key);
       this.#fixed.set(key, made);
+      const [oldest] = this.#fixed.keys();
+      if (this.#fixed.size > FIXED_KEPT && oldest !== undefined) this.#fixed.delete(oldest);
       return made;
     }
     // Only what was said here, to this customer: an id of another session finds nothing.
     const { id, authLevel } = principal;
     const answer = await this.#visits.runtime.answer(scope, { sessionId, customer: authLevel === 'anonymous' ? { authLevel } : { id, authLevel }, turnId: what.turnId });
-    const { parts, whole } = answer ? spokenOf(answer) : { parts: [], whole: false };
+    const { parts, whole } = answer ? spokenOf(answer, 'chat', await this.#visits.currenciesOf(scope)) : { parts: [], whole: false };
     const text = parts[what.part];
     if (!answer || text === undefined) throw new PlatformError(ErrorCodes.NOT_FOUND, 'voice: there is nothing to say');
     const more = !whole && what.part < parts.length - 1 ? `\n${voiceWords('goOn', answer.locale)}` : '';

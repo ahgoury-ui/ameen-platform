@@ -204,7 +204,7 @@ export class Chat {
       // The same key again: if the first try did its work after all, this gets its answer.
       if (conversation === this.#conversation) {
         this.#voice.quiet();
-        this.#problem(error, () => void this.#turn(input, kind, key));
+        this.#problem(error, () => void this.#turn(input, kind, key), spoken);
       }
       return true;
     } finally {
@@ -277,10 +277,12 @@ export class Chat {
     return card ? [card.element] : [];
   }
 
-  #problem(error: unknown, again: () => void): void {
+  #problem(error: unknown, again: () => void, spoken = false): void {
     const { document } = this.#options;
     const failure = error instanceof RequestFailed ? error.failure : undefined;
-    const parts: HTMLElement[] = [element(document, 'p', { text: failure?.message || this.#texts.failed, attributes: { dir: 'auto' } })];
+    // The server does not have these words as something it heard, or not any more: only saying them again helps.
+    const told = spoken && failure?.code === 'conflict' ? this.#texts.sayAgain : failure?.message;
+    const parts: HTMLElement[] = [element(document, 'p', { text: told || this.#texts.failed, attributes: { dir: 'auto' } })];
     // A session that is over or is not this customer's cannot be asked again; a new one can.
     const over = failure?.code === 'not_found' || failure?.code === 'forbidden';
     if (over || (failure?.retryable ?? true)) {

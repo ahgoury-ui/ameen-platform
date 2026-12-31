@@ -321,6 +321,21 @@ test('what fails is told in writing, and one writes on: no microphone, nothing u
   assert.equal(one.page.button('Send').disabled, false);
 });
 
+test('words the server does not have as heard are asked for again, in the language of the chat; the same answer to something typed is told as it comes', async () => {
+  for (const locale of ['en', 'ar']) {
+    const one = await room({ ...OPENED, locale });
+    const texts = textsFor(locale);
+    await one.press(texts.talk);
+    await one.press(texts.agree);
+    one.answers.set('/v1/chat/stream', [() => refusal('conflict', 409)]);
+    one.answers.set('/v1/voice/listen', [() => json({ text: 'yes', certainty: 0.9, proof: 'proof-of-it' })]);
+    await one.press(texts.talk);
+    await one.press(texts.endTalk);
+    assert.equal(one.page.all('article').at(-1)?.textContent, texts.sayAgain);
+  }
+  assert.notEqual(textsFor('en').sayAgain, textsFor('ar').sayAgain);
+});
+
 test('sound is brought to 16 kHz without losing its loudness or its length, as the server reads it', () => {
   const second = Float32Array.from({ length: 48_000 }, (_none, at) => 0.5 * Math.sin((2 * Math.PI * 440 * at) / 48_000));
   for (const [rate, samples] of [[48_000, second], [44_100, second.subarray(0, 44_100)], [16_000, second.subarray(0, 16_000)]] as const) {

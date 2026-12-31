@@ -40,6 +40,11 @@ test('what stands around a figure changes, and the figure does not', () => {
     ['USD 5.00-10.00', 'en', '5 to 10 US dollars.'],
     ['1,000.50 – 2,000.00 AED', 'en', '1000.50 to 2000 UAE dirhams.'],
     ['من SAR 5.00-10.00', 'ar', 'من 5 إلى 10 ريال سعودي.'],
+    ['AED 5.00-AED 10.00', 'en', '5 to 10 UAE dirhams.'],
+    ['5.00 AED – 10.00 AED', 'en', '5 to 10 UAE dirhams.'],
+    ['AED 5.00-USD 10.00', 'en', '5 UAE dirhams-10 US dollars.'],
+    // From more to less is no range: it is said as it stands.
+    ['SAR 10.00-5.00', 'en', 'SAR 10.00-5.00.'],
     ['USD 5.00-10', 'en', 'USD 5.00-10.'],
     ['Rate: USD 5.123', 'en', 'Rate: USD 5.123.'],
     ['Price: KWD 5.250', 'en', 'Price: 5.250 Kuwaiti dinars.'],
@@ -52,6 +57,26 @@ test('what stands around a figure changes, and the figure does not', () => {
     assert.equal(spokenLine(written, locale), spoken);
     assert.deepEqual(figuresOf(spoken), figuresOf(written.replace(/^1\. /, '1 ')), written);
   }
+});
+
+test('beside the currency of the tenant\'s own packs every number is a sum, in both languages; every other code stays strict', () => {
+  const own = new Set(['AED', 'ALL']);
+  const rows: readonly (readonly [string, string, string])[] = [
+    ['Rooms from 60 AED a night', 'en', 'Rooms from 60 UAE dirhams a night.'],
+    ['Fee: AED 300', 'en', 'Fee: 300 UAE dirhams.'],
+    ['Fee: AED 1,300.5', 'en', 'Fee: 1300.5 UAE dirhams.'],
+    ['الرسوم: AED 300', 'ar', 'الرسوم: 300 درهم إماراتي.'],
+    ['AED 5-10', 'en', '5 to 10 UAE dirhams.'],
+    ['AED 10-AED 5', 'en', 'AED 10-AED 5.'],
+    ['Voucher AED 0075', 'en', 'Voucher AED 0075.'],
+    ['Fee: SAR 300', 'en', 'Fee: SAR 300.'],
+    ['ALL 5 of them', 'en', 'ALL 5 of them.'],
+  ];
+  for (const [written, locale, spoken] of rows) {
+    assert.equal(spokenLine(written, locale, 'link', own), spoken);
+    assert.deepEqual(figuresOf(spoken), figuresOf(written), written);
+  }
+  assert.match(spokenOf(answer('Fee: AED 300'), 'telephone', own).parts[0] ?? '', /300 UAE dirhams/);
 });
 
 test('a sum with more digits than anybody says is read as it is written', () => {

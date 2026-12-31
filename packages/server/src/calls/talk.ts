@@ -38,6 +38,8 @@ export interface TalkDeps {
   readonly stranger: (scope: TenantScope) => Promise<Principal | undefined>;
   /** The languages of the first words, in the order of their keys, with what the tenant tells about whom they talk to. */
   readonly notices: (scope: TenantScope) => Promise<readonly { readonly locale: string; readonly text: string }[]>;
+  /** The currencies its packs count in: beside them a number is a sum, however it is written. */
+  readonly currenciesOf: (scope: TenantScope) => Promise<ReadonlySet<string>>;
   /** Writes down that somebody agreed, before anything is listened to. */
   readonly onAgreed: (scope: TenantScope, key: string, locale: string) => Promise<void>;
 }
@@ -101,9 +103,9 @@ export class Talk {
   }
 
   /** What people wrote, in their name, and once in a request what a caller can count on. */
-  #told(call: Call, handoff: Pick<HandoffView, 'state' | 'messages'> | undefined): { readonly say: ScriptItem[]; readonly standing: ScriptItem[]; readonly patch: Patch } {
+  #told(call: Call, handoff: Pick<HandoffView, 'state' | 'messages'> | undefined, own: ReadonlySet<string>): { readonly say: ScriptItem[]; readonly standing: ScriptItem[]; readonly patch: Patch } {
     const { locale } = call;
-    const spoken = (text: string): ScriptItem[] => text.split('\n').map((line) => spokenLine(line, locale, 'linkCall')).filter((line) => line !== '').map((line) => sayItem(line, locale));
+    const spoken = (text: string): ScriptItem[] => text.split('\n').map((line) => spokenLine(line, locale, 'linkCall', own)).filter((line) => line !== '').map((line) => sayItem(line, locale));
     const messages: readonly HandoffMessage[] = handoff?.messages ?? [];
     const say = messages.flatMap(({ from, text }) => [...(from === 'person' ? [sentence('staffWrites', locale)] : []), ...spoken(text)]);
     const waits = handoff?.state === 'waiting' || handoff?.state === 'taken' || (handoff?.state === 'unknown' && call.person === true);
@@ -127,13 +129,14 @@ export class Talk {
     // Whom they talk to was said at the beginning.
     const { disclosure: _told, ...response } = await this.#deps.runtime.run(scope, stamp === undefined ? request : { ...request, erasureStamp: stamp });
     if (notRun(response) && response.turnId !== failedTurn) throw new NotYet(response.turnId);
-    const { parts, whole } = spokenOf(response, 'telephone');
+    const own = await this.#deps.currenciesOf(scope);
+    const { parts, whole } = spokenOf(response, 'telephone', own);
     const question = questionIn(response);
-    const { say: people, standing, patch } = this.#told(call, response.handoff);
+    const { say: people, standing, patch } = this.#told(call, response.handoff, own);
     const rest = whole ? [] : parts.slice(1);
-    const own = (whole ? parts : parts.slice(0, 1)).map((text) => sayItem(text, response.locale, whole));
+    const answer = (whole ? parts : parts.slice(0, 1)).map((text) => sayItem(text, response.locale, whole));
     const say = [
-      ...people, ...own, ...(rest.length > 0 ? [sayItem(voiceWords('goOn', locale), locale)] : []), ...standing,
+      ...people, ...answer, ...(rest.length > 0 ? [sayItem(voiceWords('goOn', locale), locale)] : []), ...standing,
       ...(needsSignIn(response) ? [sentence(call.signedIn ? 'signInMore' : 'signInOffer', locale)] : []), ...(question ? [sentence('yesNo', locale, true)] : []),
     ];
     // Before a question nothing can be interrupted either: that would jump over it.
@@ -160,7 +163,7 @@ export class Talk {
     if (caller) {
       const { id, authLevel } = caller;
       const view = await this.#deps.runtime.messages(scope, { sessionId: call.sessionId, customer: authLevel === 'anonymous' ? { authLevel } : { id, authLevel }, locale, ...(call.after === undefined ? {} : { after: call.after }) });
-      const { say, patch } = this.#told(call, view);
+      const { say, patch } = this.#told(call, view, await this.#deps.currenciesOf(scope));
       if (say.length > 0) return { say, patch: { ...patch, silent: 0, ...(question ? {} : { said: say }) } };
       if (patch.person) return { say: count % SAYS_IT_WAITS === 0 ? [sentence('staffWaits', locale)] : [], patch: { ...patch, silent: count } };
     }

@@ -11,7 +11,7 @@ import { createCaretaker, type Caretaker } from './caretaker.js';
 import type { TxtResolver } from './host-proof.js';
 import { createAdmin } from './http/admin.js';
 import { createAddresses } from './http/address.js';
-import { createApi, localeFor, noticeOf } from './http/api.js';
+import { createApi, currenciesOf, localeFor, noticeOf } from './http/api.js';
 import { loadAssets } from './http/assets.js';
 import { loadConsole } from './http/console-assets.js';
 import { createEntrance } from './http/enter.js';
@@ -123,7 +123,7 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const sessions = createSessions({ storage: store.storage, crypto: cryptoRegistry, erasures: trust.erasures, now, onForeign: (scope) => refusals.note(scope, 'server.request.refused', 'session', { reason: 'session_of_another' }) });
   const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies, config.server.forwardedHost), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4), ...(settings.consoleHost === undefined ? {} : { consoleHost: settings.consoleHost }) });
   const voice = modules.voice.forVisits({
-    sessions, runtime, localeOf: ({ tenant }, asked) => localeFor(tenant, asked), disclosureOf: async (scope, locale) => String((await noticeOf(registry, scope, locale))['text']),
+    sessions, runtime, localeOf: ({ tenant }, asked) => localeFor(tenant, asked), disclosureOf: async (scope, locale) => String((await noticeOf(registry, scope, locale))['text']), currenciesOf: (scope) => currenciesOf(registry, scope),
     onLimit: (scope) => refusals.note(scope, 'server.limit.reached', 'voice', { limit: 'voice' }),
   });
   const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent, web, voice, calls: modules.calls });

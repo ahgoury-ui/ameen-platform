@@ -65,6 +65,12 @@ export async function noticeOf(packs: ApiOptions['packs'], scope: Visit['scope']
   return notice;
 }
 
+/** The codes of the currencies the packs of a tenant count in. */
+export async function currenciesOf(packs: ApiOptions['packs'], scope: Visit['scope']): Promise<ReadonlySet<string>> {
+  const tools = ((await packs.section(scope, 'tools'))?.content ?? []) as readonly { readonly currency?: { readonly code?: unknown } }[];
+  return new Set(tools.flatMap(({ currency }) => (typeof currency?.code === 'string' ? [currency.code] : [])));
+}
+
 const customerOf = ({ id, authLevel }: Visit['principal']): CustomerRef => (authLevel === 'anonymous' ? { authLevel } : { id, authLevel });
 
 async function statusOf(consent: Trust['consent'], visit: Visit, purpose: string, locale: string): Promise<JsonObject> {

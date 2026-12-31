@@ -7,7 +7,7 @@ const EN = {
   waits: 'Waiting for a person', taken: 'A person answers you', person: 'a person', notice: 'Notice',
   talk: 'Talk', endTalk: 'Stop and send', goOn: 'Go on', quiet: 'Do not read answers aloud', aloud: 'Read answers aloud', micOn: 'The microphone is on. Speak now.', hearing: 'Listening to what you said', speaking: 'Speaking',
   canTalk: 'Thank you. Press “Talk”, speak, and press it again when you have finished.', noMicrophone: 'The microphone cannot be used. Allow it in your browser, or go on in writing.', nothingHeard: 'Nothing was heard. Please try again, or write.',
-  notHeard: 'That could not be heard. Please try again, or write.', noVoice: 'Speaking is not possible at the moment. Please go on in writing.', notSpoken: 'The answer could not be read aloud. It is written above.',
+  sayAgain: 'Please say it again.', notHeard: 'That could not be heard. Please try again, or write.', noVoice: 'Speaking is not possible at the moment. Please go on in writing.', notSpoken: 'The answer could not be read aloud. It is written above.',
 };
 export type Texts = Readonly<typeof EN>;
 
@@ -18,7 +18,7 @@ const AR: Texts = {
   waits: 'بانتظار موظف', taken: 'يرد عليك موظف', person: 'موظف', notice: 'إشعار',
   talk: 'تحدث', endTalk: 'إنهاء وإرسال', goOn: 'تابع', quiet: 'لا تقرأ الإجابات بصوت', aloud: 'اقرأ الإجابات بصوت', micOn: 'الميكروفون يعمل. تحدث الآن.', hearing: 'جارٍ الاستماع إلى ما قلته', speaking: 'جارٍ التحدث',
   canTalk: 'شكرًا لك. اضغط «تحدث» ثم تكلم، واضغط مرة أخرى عندما تنتهي.', noMicrophone: 'لا يمكن استخدام الميكروفون. اسمح به في متصفحك أو تابع كتابةً.', nothingHeard: 'لم يُسمع شيء. حاول مرة أخرى من فضلك أو اكتب.',
-  notHeard: 'تعذّر سماع ذلك. حاول مرة أخرى من فضلك أو اكتب.', noVoice: 'التحدث غير ممكن حاليًا. تابع كتابةً من فضلك.', notSpoken: 'تعذّرت قراءة الإجابة بصوت. الإجابة مكتوبة أعلاه.',
+  sayAgain: 'قل ذلك مرة أخرى من فضلك.', notHeard: 'تعذّر سماع ذلك. حاول مرة أخرى من فضلك أو اكتب.', noVoice: 'التحدث غير ممكن حاليًا. تابع كتابةً من فضلك.', notSpoken: 'تعذّرت قراءة الإجابة بصوت. الإجابة مكتوبة أعلاه.',
 };
 
 const languageOf = (locale: string): string => (locale.split('-', 1)[0] ?? '').toLowerCase();

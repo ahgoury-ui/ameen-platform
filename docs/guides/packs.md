@@ -133,6 +133,10 @@ A workflow is a list of steps with a `start`, and the `patterns` of what a custo
 - The `text` of an `action` is said when it was carried out, beside its result.
 - `within` is a time such as `30m`, `48h` or `3d`: at most 30 days for an approval and 90 for a wait.
 - `ask`, `approval`, `wait`, `notify`, `branch` and `notifies` need `"format": 3` in `pack.json`. A pack that uses none of them may stay at 2.
+- No way from `onRefused` or `onExpired` may come to the covered action without another approval of it.
+- **An approval step protects the workflow and not the action.** Customers can still ask for the same action by its own route. If it always needs a second person, say so in the rules (dual control); then it holds everywhere.
+- **An action marked with `notifies` is sent without the customer's yes.** Mark only what does nothing but tell the customer something.
+- A workflow holds at most 32,768 characters without its patterns and description. Of a result, a value of more than 4,096 characters is not kept: a later step that reads it ends the run.
 - `notifies` is taken only on a write of the lowest risk with a slot bound to `customer.id`: who is told is never a value somebody gave.
 
 ## Tenant overlays

@@ -137,6 +137,33 @@ test('a turn that fails says that the outcome is not known only when a write or 
   assert.match((await said(['refund please', 'ab-1001'], 'yes'))[1] ?? '', /not known whether everything was carried out/);
 });
 
+test('a question of the gateway is no write, and neither is a run that could not be written before anything was sent', async () => {
+  for (const action of ['orders.cancel', 'orders.pause']) {
+    // The gateway asks about the one; about the other the run asks itself, and the store does not take that state.
+    const b = runBench([acting(action)]);
+    const ledger = { append: async (_scope: unknown, { type }: { type: string }) => {
+      if (type === 'runtime.turn.completed') b.storage.failAt = b.storage.writes + 3;
+      return { sequence: 1 } as never;
+    } } as never;
+    const { put } = b.storage.documents;
+    let puts = 0;
+    if (action === 'orders.pause') b.storage.documents.put = async (...given: Parameters<typeof put>) => ((puts += 1) === 2 ? Promise.reject(new Error('the store stopped')) : put(...given)) as never;
+    const { response } = await b.tell('refund please', {}, b.node({ ledger }));
+    b.storage.failAt = undefined;
+    assert.match(response.text, /Nothing was changed/, action);
+    assert.equal(b.executed.size, 0);
+  }
+});
+
+test('of all a run says while nobody is there the last is kept, in a bounded space', async () => {
+  const says = Array.from({ length: 10 }, (_, n) => ({ id: `s${n}`, kind: 'say', text: { en: `${n}${'x'.repeat(1990)}` }, next: n === 9 ? 'end' : `s${n + 1}` }));
+  const b = runBench([acting('orders.pause', says, 's0')]);
+  await b.begin('a', yes(b));
+  await b.jobs();
+  const { said, outcome } = await b.run();
+  assert.deepEqual([outcome, said.at(-1)?.[0], said.join('').length <= BOUNDS.saidChars, said.length], [{ end: 'completed' }, '9', true, 8]);
+});
+
 test('of two packs that name a workflow alike, the one that was asked for begins', async () => {
   const other = { ...acting('orders.note'), pack: 'gifts', title: { en: 'Another' }, patterns: ['something else'], steps: [{ id: 'do', kind: 'action', action: 'orders.note', arguments: { note: { value: 'x' } }, next: 'end', onFailure: 'end' }, { id: 'end', kind: 'end' }] };
   const b = runBench([other, acting('orders.pause')]);

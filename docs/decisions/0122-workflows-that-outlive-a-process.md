@@ -22,7 +22,7 @@ Date: 2026-12-31. Work package: WP17, part B. Written before the code; what the 
 - **Tenants** write workflows in their overlay: `workflows.add`, with ids that begin with `x-`, and `workflows.disable`. There is no new kind of change: an overlay already takes effect by a second person (`pack.overlay.activate`), is checked over the whole pack and is part of a bundle. A workflow of the pack cannot be edited, only disabled and replaced by another. A node of an earlier version refuses an overlay that has `workflows`, and with it serves that tenant nothing: propose the first one when every node is new.
 - **`branch`** compares one value of an earlier step (`from`) by `eq`, `in`, `lt`, `lte`, `gt` or `gte` with fixed values. No text is searched, no model is asked. **A comparison that cannot be made is not false.** A value that is missing, masked or of another type ends the run as failed, for staff. Otherwise "above 1,000 needs an approval" would let through what it could not read. An amount the customer gave is kept as a decimal text, and compared as the number it is; one with more digits than a number holds cannot be compared.
 - **`notify`** may name only an action the pack marks with `notifies`. The loader takes the mark only on a write of the lowest risk that has a slot bound to `customer.id`, so the recipient is never a value somebody gave. The web channel cannot reach a customer who is not there, so there is no other way to notify. A notification that fails, or that policy wants confirmed, is on record as not sent, and the run goes on.
-- **Checked at load**, beside what 0032 checks: what an approval covers is an action step that can be reached from its `next`; every value that step reads is known on every way to the approval; an event is named in one wait only; times are within the bounds below.
+- **Checked at load**, beside what 0032 checks: what an approval covers is an action step that can be reached from its `next`; no way from its `onRefused` or `onExpired` comes to that step, or to another with the same action and the same values, without another approval of it (every way of the graph counts, also one that no run could take; the same action with *other* values cannot be told from something else that is meant); a workflow is small enough for a run to hold it; every value that step reads is known on every way to the approval; an event is named in one wait only; times are within the bounds below.
 
 ## Where a run lives
 
@@ -34,7 +34,7 @@ One document in `runtime.runs`, sealed but for the fields it is found and ordere
 - the values the customer gave, and **of a result only what a later step reads**;
 - the yes of the customer, the decisions of staff, and the names of the receipts.
 
-It holds **no token**: not the caller's, not that of a confirmation. It does not hold the id of a session either ([0113](0113-where-personal-data-is.md)). When a run ends, its values go, and only how it was handled stays.
+It holds **no token**: not the caller's, not that of a confirmation. It does not hold the id of a session either ([0113](0113-where-personal-data-is.md)). When a run ends, its values go, and only how it was handled stays. It also holds the highest level of sign-in at which its customer was there, see below.
 
 - *A stream of events, as for a turn,* was refused: staff have to find what waits for them, and a run is short enough to be written whole.
 - *Keeping it in the session* was refused: a session is gone after 24 hours and belongs to one conversation.
@@ -42,7 +42,7 @@ It holds **no token**: not the caller's, not that of a confirmation. It does not
 
 **One owner.** Whoever steps a run, a turn or the worker, takes it with a lease: holder and end, written over the version that was read. Every later write names the version, so an owner that lost the run cannot write to it. The lease only keeps two from working at once. What keeps an action from happening twice is the gateway's record, below.
 
-**Never forgotten.** Before a run is taken or left waiting, a job for the moment at which it must be looked at again is in the queue `runtime.runs`: the end of the lease, or of the wait. After an approval or an event there is one job more, for now. No timer is held in memory. The time stands in the run too, and a job that comes before it ends without doing anything; otherwise every look would leave two jobs behind it. The queue has a lane of its own, so that no turn waits behind a run.
+**Never forgotten.** Before a run is taken or left waiting, a job for the moment at which it must be looked at again is in the queue `runtime.runs`: the end of the lease, or of the wait. After an approval or an event there is one job more, for now. No timer is held in memory. The time stands in the run too, and a job that comes before it ends without doing anything; otherwise every look would leave two jobs behind it. Each job says for which time it was queued. One that finds a run held, and was queued before the run was taken, leaves the rest to the job for the end of the lease; one that comes too early for its own time, because a clock was set back, is queued again. So the jobs neither grow in number while something does not answer, nor is the last one lost. The queue has a lane of its own, so that no turn waits behind a run.
 
 ## No action twice
 
@@ -59,8 +59,9 @@ A process can die between any two of these. Whoever takes the run up finds *send
 
 - **Why this is safe.** The gateway starts an action only after it has moved the record of the key to `executing` over the version it read. A key that was closed cannot be moved. So a node that was only slow, and sends or goes on later, is refused; the second request does not depend on the first node being dead. It closes, for runs, the gap that the guide of the runtime names for turns.
 - *Sending again under the same key* was refused: a record that was received and never started answers every repetition with a conflict, and the run would stop for no reason.
-- At most three tries. A step that began *sending* more than 24 hours ago is not closed and sent again, because the gateway forgets a key after 7 days: without a settled outcome it counts as not known.
+- At most three tries. A step that began *sending* more than 24 hours ago is not closed and sent again, because the gateway forgets a key after 7 days: without a settled outcome it counts as not known. The exception is a question of the gateway to the customer that nobody answered: a yes takes that wait out of the run before it is sent, so while it stands nothing was started, whatever the gateway has forgotten since. Such a run has expired.
 - `withdraw` writes a receipt that says that nothing was carried out. It removes the question of a confirmation, so staff do not go on seeing one that can no longer be answered.
+- **What was carried out stays carried out.** When a value of the result is too large to keep, or the run has no room for it, the step is settled all the same, with its receipt, and it is noted that something was not kept (`notKept`). A later step that reads it ends the run, as with every value that is not there. A request is sent only while there is room to write what comes of it, and the end of a run is always written.
 - **A read** that was cut off while it ran is sent again under a new key: it changes nothing, and no member of staff can look up how it ended.
 - **What this does not promise.** When the process dies while the tenant's system works, nobody here knows whether it acted. The run then stops, visibly, until a person has looked. That is the price of never sending twice.
 
@@ -109,6 +110,7 @@ So **an approval by staff never replaces the customer's confirmation**, and most
 
 - An event has a name and nothing else, so no content comes in unchecked. A member of staff with `conversations.handle` reports it for one run. The tenant's own system cannot yet: no endpoint takes an API key, and opening one is not part of this package. An event that comes before its wait is kept; one the workflow does not name is refused.
 - What a run says while nobody is there is kept, and stands before the next answer in any conversation of that customer, as for an interrupted turn. An open question of a run that is under way follows that answer, if no other question is open.
+- **At a lower level of sign-in nothing of a run is shown.** The same customer id can come at different levels: a tenant can have an issuer whose customers are only `identified` beside one whose customers are `authenticated`, and a step-up lasts as long as its token. Below the highest level at which the customer was there for the run, neither its question with the values nor what it had to say is shown, also in the conversation in which it was asked. The first answer of a conversation then says that something waits and that they have to sign in as they did. What waits is not lost by it.
 - A message that does not answer the question of a run ends the run, if nothing outside the conversation has happened yet (no approval asked, no wait, nothing sent). Otherwise the run goes on waiting. For the same reason the question of a run for which nothing has happened yet is open for 15 minutes, like every question of a conversation: then the run ends, and nothing is said. A transfer somebody left at its first question does not come back a week later in a conversation about something else. "Cancel" as the answer to its question ends it.
 
 ## When something changes
@@ -140,7 +142,7 @@ Nobody can skip a step, change a value or move a run. Ending one calls nothing b
 
 ## Bounds
 
-64 steps in a workflow; 200 steps taken by a run, since a workflow may go back; 16 at one go, the rest by a job; 90 days for a run and for one wait; 7 days for an answer of the customer to a run that is under way, and 15 minutes to another; 5 open runs of one customer; 64 KB for a run, 4 KB for one value. What goes beyond ends the run as failed, and says so.
+64 steps in a workflow; 200 steps taken by a run, since a workflow may go back; 16 at one go, the rest by a job; 90 days for a run and for one wait; 7 days for an answer of the customer to a run that is under way, and 15 minutes to another; 5 open runs of one customer; 96 K characters for a run, of which its workflow may take 32 K and what it has to say 16 K (the last of it is kept); 4 K for one value. A larger workflow is refused by the loader, and by the runtime before anything of a run is written. A value that is too large is not kept. What else goes beyond ends the run as failed, and says so.
 
 ## Limits
 
@@ -149,4 +151,6 @@ Nobody can skip a step, change a value or move a run. Ending one calls nothing b
 - The customer hears of an approval only when they write again, unless the workflow notifies them through an action. No pack that ships has such an action. The generic pack ships a workflow with an approval, `stop-delivery`, and is a pack of format 3 for it.
 - The customer can end a run only while it asks them something. Otherwise staff do.
 - A node suspended for longer than the gateway keeps its records (7 days) could still send an old request. Nothing here sees that.
+- **An approval protects the run and not the action.** The same action can still be asked for by its own route, without the workflow. Where a second person is always needed, that is a rule of policy (dual control), which holds on every way.
+- A `notify` step is sent without the customer's yes. The mark `notifies` is what allows that, so it belongs on nothing that changes something.
 - What was approved is an action with its values, not what the tenant's system makes of it.

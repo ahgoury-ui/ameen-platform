@@ -105,8 +105,9 @@ A message that asks for a workflow of a pack or of the tenant begins a **run**, 
 
 - **Only the workflow chooses a step.** No model does, and staff cannot skip one or change a value.
 - **The guards are those of any request.** The gateway, policy, consent and the switch are asked at every step. A write needs the customer's yes to the action with its values. An approval by staff comes on top and never replaces it.
-- **While the customer is there** the run goes on in the turn, and its questions are those of the session. **While they are away** a worker does the jobs of the queue `RUN_QUEUE` with `runtime.runs.look(scope, { runId })`. An action the customer has to be there for waits for them.
+- **While the customer is there** the run goes on in the turn, and its questions are those of the session. **While they are away** a worker does the jobs of the queue `RUN_QUEUE` with `runtime.runs.look(scope, { runId, at })`, both from the payload of the job. An action the customer has to be there for waits for them.
 - **What was to be said meanwhile** stands before the next answer in any conversation of that customer.
+- **Signed in at a lower level** than when they were there for the run, the customer is shown nothing of it: the first answer of a conversation says that something waits and that they have to sign in as they did then.
 - **After an interruption** the run asks the gateway what became of its request. One that was never started is closed and sent anew. One whose end nobody knows waits for staff and is not sent again.
 - **How long**: 15 minutes for an answer while nothing has happened yet, 7 days once the run is under way, 90 days for the run as a whole.
 

@@ -1333,9 +1333,25 @@
         {
           "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
           "name": "a yes to a question the run does not ask any more is no yes to the one it asks now"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-signin.test.ts",
+          "name": "the question of a run is not shown at a lower level of sign-in than its customer had; signed in as then, it is"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-signin.test.ts",
+          "name": "what a run had to say waits for the sign-in too, and is not lost meanwhile"
+        },
+        {
+          "file": "packages/packs/tests/workflows.test.ts",
+          "name": "refused: a no that leads to the action all the same"
+        },
+        {
+          "file": "packages/packs/tests/workflows.test.ts",
+          "name": "refused: no answer that leads to the action all the same"
         }
       ],
-      "limits": "What is approved is an action with its values, not what the system of the tenant makes of it."
+      "limits": "What is approved is an action with its values, not what the system of the tenant makes of it. An approval protects the workflow: the same action can be asked for by its own route, where policy (dual control) is the guard."
     },
     {
       "id": "runtime-workflow-once",
@@ -1402,6 +1418,30 @@
         {
           "file": "tools/tests/workflow-restart.test.ts",
           "name": "a server that is killed while the system answered: another ends the run, and the system is asked once"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-kept.test.ts",
+          "name": "a question of the gateway that nobody answered was not sent: the run is over, also when the gateway has forgotten it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-kept.test.ts",
+          "name": "a yes that was given in the last moment and cut off stays unknown, and never becomes \"expired\""
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-kept.test.ts",
+          "name": "an action that was carried out stays carried out when its result is too large to keep, and a step that needs the value ends the run"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-kept.test.ts",
+          "name": "a run with no room for the result keeps that it was carried out; one with no room to write what comes of a request sends none"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-jobs.test.ts",
+          "name": "while the packs or the ledger do not answer, the jobs of a run do not grow in number, and afterwards it goes on"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-jobs.test.ts",
+          "name": "a clock that was set back between the taking of a job and the look forgets no run"
         }
       ],
       "limits": "A node that was suspended for longer than the gateway keeps its records (7 days) could still send an old request."

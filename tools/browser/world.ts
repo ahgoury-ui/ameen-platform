@@ -52,7 +52,7 @@ function blankPages(): PictureReader {
 }
 
 /** What a file needs of its server beyond the demo. */
-export type More = Pick<ServerOptions, 'fetcher' | 'environment'> & { readonly config?: Record<string, unknown>; readonly settings?: Record<string, unknown>; /** With a telephone that writes to the tenants. */ readonly whatsapp?: boolean; /** With one that calls them. */ readonly calls?: boolean };
+export type More = Pick<ServerOptions, 'fetcher' | 'environment' | 'clock'> & { readonly config?: Record<string, unknown>; readonly settings?: Record<string, unknown>; /** With a telephone that writes to the tenants. */ readonly whatsapp?: boolean; /** With one that calls them. */ readonly calls?: boolean };
 
 async function open({ config, settings, whatsapp = false, calls = false, environment, ...more }: More): Promise<{ readonly world: BrowserWorld; close(): Promise<void> }> {
   const path = findBrowser();

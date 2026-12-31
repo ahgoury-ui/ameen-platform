@@ -1,11 +1,13 @@
 /** The plan and the use of a tenant, and the plans and invoices of the operator, as each reads them in either language. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isoTimestamp, platformScope, systemClock, tenantScope, withTenant, type Tenant, type TenantId } from '@ameen/kernel';
+import { isoTimestamp, platformScope, tenantScope, withTenant, type Tenant, type TenantId } from '@ameen/kernel';
 import { PLAN, monthOf } from '../tests/usage-kit.js';
 import { LANGUAGES, PLATFORM, TEXTS, assertSound, browserWorld, goTo } from './world.js';
 
-const world = browserWorld();
+/** What is tried here lasts a few minutes and is all in one month. When this one is nearly over, the server is in the next one: 40 minutes ahead, which is less than a sign-in lasts. */
+const AHEAD = monthOf(Date.now()) === monthOf(Date.now() + 30 * 60_000) ? 0 : 40 * 60_000;
+const world = browserWorld(() => ({ clock: { now: () => Date.now() + AHEAD } }));
 const SHOP = tenantScope('demo-shop');
 
 test('a customer writes, and the tenant has a plan of which one turn is included', { timeout: 60_000 }, async () => {
@@ -13,11 +15,11 @@ test('a customer writes, and the tenant has a plan of which one turn is included
   await chat.fill({ role: 'textbox', name: 'Your message' }, 'hello');
   await chat.press('Enter');
   await chat.until('it is answered', () => chat.evaluate(() => document.querySelectorAll('article.theirs').length >= 1 && document.querySelector('.working')?.textContent === ''));
-  const { store, trust, metering } = world().modules;
+  const { store, trust, metering, clock } = world().modules;
   const tenant = (await store.platform.tenants.get(platformScope(), SHOP.tenantId as TenantId))?.tenant as Tenant;
-  const data = { from: monthOf(Date.now()), plan: { ...PLAN, version: 1, measures: { turns: { included: 1, above: 'stop' } } }, over: 0 };
+  const data = { from: monthOf(clock.now()), plan: { ...PLAN, version: 1, measures: { turns: { included: 1, above: 'stop' } } }, over: 0 };
   await withTenant(tenant, async () => {
-    await trust.ledger.append(SHOP, { type: 'metering.plan.set', actor: { kind: 'system', id: 'test' }, subject: 'settings:plan', data, occurredAt: isoTimestamp(systemClock) });
+    await trust.ledger.append(SHOP, { type: 'metering.plan.set', actor: { kind: 'system', id: 'test' }, subject: 'settings:plan', data, occurredAt: isoTimestamp(clock) });
     await metering.tend(SHOP);
   });
 });

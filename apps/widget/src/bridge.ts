@@ -14,6 +14,8 @@ export interface BridgeOptions {
   /** The page is there. Called again when somebody signed in or out. */
   readonly onStart: (start: Start) => void;
   readonly onShown: () => void;
+  /** Nobody sees the frame any more. */
+  readonly onHidden: () => void;
 }
 
 export interface Bridge {
@@ -23,7 +25,7 @@ export interface Bridge {
 
 const textOf = (value: unknown, pattern: RegExp): string | undefined => (typeof value === 'string' && pattern.test(value) ? value : undefined);
 
-export function createBridge({ window, onStart, onShown }: BridgeOptions): Bridge {
+export function createBridge({ window, onStart, onShown, onHidden }: BridgeOptions): Bridge {
   const { parent } = window;
   let page: string | undefined;
   let signsIn = false;
@@ -46,6 +48,7 @@ export function createBridge({ window, onStart, onShown }: BridgeOptions): Bridg
       onStart({ locale: textOf(data['locale'], /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/) });
     } else if (page !== undefined && data['type'] === 'ameen:token') settle(textOf(data['token'], /^[\x21-\x7e]{1,8192}$/));
     else if (page !== undefined && data['type'] === 'ameen:shown') onShown();
+    else if (page !== undefined && data['type'] === 'ameen:hidden') onHidden();
   });
   // Any page may learn that the frame has loaded; which pages may hold the frame at all is decided by the server.
   if (parent !== window) tell('ameen:ready', '*');

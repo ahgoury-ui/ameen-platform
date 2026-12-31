@@ -52,6 +52,7 @@ export interface Handoff {
 }
 
 export interface Reply {
+  readonly turnId?: string;
   readonly status: string;
   readonly text: string;
   readonly ui: readonly Payload[];
@@ -70,6 +71,8 @@ export interface Opened {
   readonly signedIn: boolean;
   /** People answer here: a request of an earlier conversation may be open. */
   readonly people?: boolean;
+  /** Customers can speak here, after they agreed to the notice. */
+  readonly voice?: { readonly version: string; readonly notice: string; readonly seconds: number };
   readonly requiredConsent: readonly string[];
 }
 
@@ -78,4 +81,19 @@ export interface ConsentItem {
   readonly version: string;
   readonly text: string;
   readonly granted: boolean;
+}
+
+/** What was understood of a sound. Empty when nothing was said. */
+export interface HeardWords {
+  readonly text: string;
+  readonly certainty?: number;
+  readonly means?: 'go_on';
+}
+
+/** One part of an answer as sound, in base64. `whole`: every part is to be played. */
+export interface Sound {
+  readonly sound: string;
+  readonly part: number;
+  readonly parts: number;
+  readonly whole: boolean;
 }

@@ -72,7 +72,10 @@ type TokenSource = () => string | Promise<string>;
       this.#button.style.setProperty('display', shown ? 'none' : 'block');
       this.#button.setAttribute('aria-expanded', String(shown));
       if (shown) this.#enter();
-      else this.#button.focus();
+      else {
+        this.#tell({ type: 'ameen:hidden' });
+        this.#button.focus();
+      }
     }
 
     /** Hands the keyboard to the frame. A browser lets a frame take it only within a page that gave it. */
@@ -86,6 +89,8 @@ type TokenSource = () => string | Promise<string>;
       const made = styled(document.createElement('iframe'), FRAME);
       made.title = this.#label;
       made.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');
+      // Only the chat host may ask for it, and its page does so only where the business lets customers speak.
+      made.setAttribute('allow', `microphone ${this.#home}`);
       made.setAttribute('referrerpolicy', 'origin');
       made.src = `${this.#home}/widget`;
       document.body.append(made);

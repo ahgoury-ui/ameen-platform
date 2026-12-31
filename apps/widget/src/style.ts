@@ -28,6 +28,12 @@ article.platform { max-width: 100%; align-self: stretch; background: transparent
 .people { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .75rem; padding: .5rem 1rem; font-size: .875rem; background: var(--paper); border-top: 1px solid var(--line); }
 .people[data-state=none] { display: none; }
 .people p { margin: 0; }
+/* Beside the field to write in, never in its place. */
+.voice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--paper); border-top: 1px solid var(--line); }
+.voice[data-state=none], .voice [data-shown=false] { display: none; }
+.voice p { flex: 1 0 100%; margin: 0; font-size: .875rem; color: var(--muted); }
+.voice p:empty { display: none; }
+.voice[data-state=on] .talk { background: var(--warn); border-color: var(--warn); color: var(--paper); }
 .card { margin-top: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: .5rem; }
 .card.warning { border-color: var(--warn); }
 .card.warning h3 { color: var(--warn); }

@@ -16,6 +16,8 @@ const STARTS_WITHIN_MS = 60_000;
 /** What the browser does by itself, and what would make two runs differ, is switched off. */
 const FLAGS = [
   '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions', '--disable-default-apps',
+  // A microphone that beeps, which the page is given when it asks: no test uses one of the machine.
+  '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   '--disable-features=Translate,OptimizationHints,MediaRouter', '--metrics-recording-only', '--mute-audio', '--force-device-scale-factor=1', '--force-prefers-reduced-motion', '--lang=en-US', '--password-store=basic', '--use-mock-keychain',
 ];
 

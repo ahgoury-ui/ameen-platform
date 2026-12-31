@@ -40,7 +40,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
 | WP17 | Rules, workflows, human handoff | Opus | Fable | done 2026-12-31: part A (rules editor, effect of a change), part B (workflows), part C (handoff) | |
-| WP18 | WhatsApp and voice | Opus | Fable | part A (WhatsApp) done 2026-12-31; part B: voice in the browser reviewed on `wp-18b-voice`, telephony being built on `wp-18c-telephony` | |
+| WP18 | WhatsApp and voice | Opus | Fable | part A (WhatsApp) done 2026-12-31; part B: voice in the browser done 2027-01-01, the telephone in review on `wp-18c-telephony` | |
 | WP19 | Product surface | Opus | Fable | not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
 
@@ -82,10 +82,20 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 14. **Signing and the edge (WP16 part B).** For each deployed edge run `node tools/check-edge.mjs <host>`. Read the AWS plan before applying it: the policy of the load balancer changes. Decide on Azure Front Door and on the OpenShift version and router (the guide says what each offers). Before a change of signing keys begins, restart all nodes with the new file and give everybody who verifies exports the public keys with their times. A real signing service needs an adapter: name the service when it is chosen.
 15. **Before a pilot with a real customer (WP16 part C):** an outside penetration test (`docs/guides/penetration-test.md`); a native speaker reads the Arabic attacks and the nine honest sentences that are refused (`docs/guides/security.md`); compare the ids of the OWASP list in `security/threat-model.json` with the official page.
 16. **Before customers write by WhatsApp (WP18 part A)** (`docs/guides/whatsapp.md`, "What you need later"): a WhatsApp Business account at the provider in the business's name with its checks passed, an app, a telephone number that no WhatsApp app uses, and three secrets, put where the secrets of the tenant lie and never into a chat. Then one conversation from a real telephone: nothing has been tried against the real provider. Look at the provider's prices and terms, and let whoever is responsible for privacy agree: messages pass through the provider's cloud and can be read there.
+17. **Before customers speak in the browser (WP18 part B)** (`docs/guides/voice.md`, "What you need later"): an account with a speech provider in the business's name with an agreement on personal data, or a server of your own; then a trial with voices of the people who call you, in English and Arabic. How surely something has to be heard (0.5 and 0.8) is our choice and not measured. Look at the prices, and at what the law asks of recording and of automated assistants.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP18, part B, first piece — voice in the browser — done 2027-01-01
+
+- **Built:** a speech port in the kernel that hears and speaks and cannot answer by itself; `/v1/voice/start`, `listen` and `speak`; a button to talk in the widget, with captions always, by keyboard too, in English and Arabic. What is heard becomes the text of a normal governed turn; what is spoken is the answer of that turn. A spoken yes counts in plain words only, heard with enough certainty, after the question was spoken to its end; the button always works. Off by default; two people turn it on, one turns it off. No sound is kept.
+- **Decisions:** 0125.
+- **Review:** Fable, two rounds. Round 1: 5, two blocking (an answer went to the speech provider without the customer's agreement; the notice did not say that answers pass through it). Round 2 on `4d74f2f`: "fit to merge". Main with WhatsApp was merged after that, with one conflict in a table of `0113`; the checks below are of the merged state.
+- **Checks:** GitHub nine of nine jobs on `2d3e175` (5,204 passed, 0 failed, 1 skipped, PostgreSQL included). On the laptop the tests stage of `e28fbdf` ended with 4,805 passed, 1 failed, 20 skipped: an older test of a damaged ledger changed a letter to the letter that was there, which happens one time in 64; proved by forcing it, corrected in `2d3e175`, its file 6/6. The other stages then ran by themselves on `2d3e175`: clean, store mutations without a survivor, 30 evaluation sets; the browser stage failed once with no buffer space of Windows while other runs were going, and passed 64/64 when run again. The threat model stage and a whole test run on `2d3e175` ran on GitHub only.
+- **Known limits:** it does not know who speaks; certainty is what a provider says of itself; a currency the platform does not know stays as written until the next piece names the packs' own.
+- **Not tried:** a real speech provider (owner action 17), a real microphone in a noisy room, the Arabic before a native speaker.
 
 ### WP18, part A — WhatsApp — done 2026-12-31
 

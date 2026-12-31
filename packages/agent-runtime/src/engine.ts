@@ -16,6 +16,8 @@ import { say } from './messages.js';
 import { Ends, sessionOf, type Work } from './outcome.js';
 import { createPeople, type People } from './people.js';
 import { closed } from './question.js';
+import { withRuns, workflowsTarget } from './runs/personal.js';
+import { RunStore } from './runs/store.js';
 import { openSession, sessionKeyOf, type Kept, type SessionRecord, type SessionStore } from './session.js';
 import { createSwitches, type Switches } from './switches.js';
 import { listTurns, type TurnListOptions, type TurnPage } from './turn-list.js';
@@ -40,7 +42,7 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   /** How the tenant's turns were handled, newest first. */
   turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage>;
   /** What the runtime keeps about people, for the requests register, the retention schedule and the search of the ledger. */
-  readonly personal: { readonly source: DataSubjectSource; readonly target: RetentionTarget; turnsOf(scope: TenantScope, subjectId: string): Promise<readonly string[]> };
+  readonly personal: { readonly source: DataSubjectSource; readonly targets: readonly RetentionTarget[]; turnsOf(scope: TenantScope, subjectId: string): Promise<readonly string[]> };
 }
 
 const isLost = (error: unknown): boolean => error instanceof TurnLost;
@@ -72,6 +74,7 @@ class Engine implements AgentRuntime {
   readonly #ends: Ends;
   readonly #crypto: CryptoRegistry;
   readonly #people: People;
+  readonly #runs: RunStore;
   readonly personal: AgentRuntime['personal'];
 
   constructor(options: RuntimeOptions) {
@@ -87,9 +90,11 @@ class Engine implements AgentRuntime {
     this.#holder = options.nodeId ?? ids.next('node');
     this.switches = createSwitches({ kv: options.storage.kv, ledger: options.ledger, clock, platformMode: options.platformMode });
     this.#crypto = options.crypto ?? cryptoRegistry;
-    const { kv, events, holdings } = options.storage;
-    this.#people = createPeople({ kv, events, crypto: this.#crypto, sessionMs: this.#limits.sessionMs, ...(options.erasures ? { erasures: options.erasures } : {}) });
-    this.personal = Object.freeze({ source: this.#people.source, target: transcriptsTarget({ kv, events, holdings, people: this.#people }), turnsOf: this.#people.turnsOf });
+    const { kv, events, holdings, jobs, documents } = options.storage;
+    const erasures = options.erasures ? { erasures: options.erasures } : {};
+    this.#runs = new RunStore({ documents, jobs, kv, crypto: this.#crypto, now: this.#now, holder: this.#holder, leaseMs: this.#limits.leaseMs, ...erasures });
+    this.#people = createPeople({ kv, events, crypto: this.#crypto, sessionMs: this.#limits.sessionMs, ...erasures });
+    this.personal = Object.freeze({ source: withRuns(this.#people.source, this.#runs), targets: [transcriptsTarget({ kv, events, holdings, people: this.#people }), workflowsTarget(this.#runs)], turnsOf: this.#people.turnsOf });
     this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches });
   }
 

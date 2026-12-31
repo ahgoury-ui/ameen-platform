@@ -24,12 +24,12 @@ export function decisionFactsOf({ storage, trust, clock, log }: { readonly stora
 }
 
 export function keepingOf({ storage, models, gateway, runtime, facts }: { readonly facts: Pick<DecisionFacts, 'source' | 'target'>; readonly storage: StoragePort; readonly models: Pick<ModelGateway, 'usage'>; readonly gateway: Pick<ActionGateway, 'personal'>; readonly runtime: Pick<AgentRuntime, 'personal'> }): Required<Keeping> {
-  const { source, target, turnsOf } = runtime.personal;
+  const { source, targets, turnsOf } = runtime.personal;
   return {
     // What only counts comes before the conversations: it is found by the turns of the person, which go with those. The
     // conversations come before the actions, so that a turn that runs has ended when its actions are looked for.
     sources: [usageSource(models.usage, turnsOf), limitsSource({ kv: storage.kv, crypto: cryptoRegistry }), source, ...gateway.personal, facts.source, sessionsSource({ storage, crypto: cryptoRegistry })],
-    targets: [target, usageTarget(models.usage), facts.target],
+    targets: [...targets, usageTarget(models.usage), facts.target],
     turnsOf,
   };
 }

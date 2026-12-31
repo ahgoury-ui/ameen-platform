@@ -52,7 +52,7 @@ export const DEFAULT_LIMITS: RuntimeLimits = Object.freeze({
 });
 
 export interface RuntimeOptions {
-  readonly storage: Pick<StoragePort, 'kv' | 'events' | 'jobs'> & Partial<Pick<StoragePort, 'holdings'>>;
+  readonly storage: Pick<StoragePort, 'kv' | 'events' | 'jobs' | 'documents'> & Partial<Pick<StoragePort, 'holdings'>>;
   readonly ledger: Pick<AuditLedgerPort, 'append'>;
   readonly packs: PackRegistryPort;
   readonly actions: ActionGatewayPort;

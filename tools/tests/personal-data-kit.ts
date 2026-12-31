@@ -41,7 +41,7 @@ async function platform(t: TestContext, open: OpenPlace, { rounds = true }: { re
   return { ...world, raw: (raw as unknown as StoreAdapter).storage, wait: (ms) => void (ahead += ms), before: (next) => void (run = next) };
 }
 
-/** Everything the store has of a tenant in its key-value namespaces and its streams, by where it is. It asks the store what there is, and not the modules. */
+/** Everything the store has of a tenant in its key-value namespaces, its streams and its runs of workflows, by where it is. It asks the store what there is, and not the modules. */
 export async function everything({ raw }: Pick<Personal, 'raw'>, scope: TenantScope): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   for (const namespace of (await raw.holdings.list(scope, 'kv', { limit: 1000 })).items) {
@@ -52,6 +52,7 @@ export async function everything({ raw }: Pick<Personal, 'raw'>, scope: TenantSc
       cursor = page.cursor;
     } while (cursor !== undefined);
   }
+  for (const { id, value } of (await raw.documents.query(scope, 'runtime.runs', { limit: 1000 })).items) found.set(`runtime.runs/${id}`, JSON.stringify([id, value]));
   for (const stream of (await raw.holdings.list(scope, 'events', { limit: 1000 })).items) {
     const { firstRetained } = await raw.events.bounds(scope, stream);
     const events = await raw.events.read(scope, stream, { afterSequence: firstRetained - 1, limit: 1000 });

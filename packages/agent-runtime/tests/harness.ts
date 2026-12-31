@@ -10,24 +10,25 @@ export const START = Date.parse('2026-12-24T08:00:00.000Z');
 const at = new Date(START).toISOString();
 export const tenantOf = (id: string, changes: Partial<Tenant> = {}): Tenant => ({ id: id as TenantId, displayName: id, mode: 'demo', status: 'active', residency: { restrict: false, home: 'local', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en', 'ar'], packIds: ['shop'], privacy: { anonymiseModelInput: true }, createdAt: at, updatedAt: at, ...changes });
 
-type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs'>;
+type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs' | 'documents'>;
 
 /** How the store fails at the write `failAt`: from then on, at that write only, by never answering it (the node that waits for it is gone), or by reporting an error for a write that took effect. */
 export type FailHow = 'down' | 'once' | 'hang' | 'after';
-type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string; written(): string };
+type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; /** Jobs of the queue of runs, with their times. */ readonly looks: { runId: string; at: number }[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string; written(): string };
 
 /** A store in memory, with the conditions of the real one: versions, expiry, expected sequences. Tenants share nothing. */
 export function memoryStorage(now: () => number): Storage & Failing {
   const kv = new Map<string, { value: JsonValue; version: number; expires?: number }>();
   const streams = new Map<string, StoredEvent[]>();
+  const documents = new Map<string, { id: string; value: JsonObject; version: number }>();
   const everWritten: string[] = [];
   const conflict = (): never => { throw new PlatformError(ErrorCodes.CONFLICT); };
   const self = {
     /** Everything the store holds, of every tenant: every value and every event, as text. */
-    dump: (): string => JSON.stringify([[...kv], [...streams]]),
+    dump: (): string => JSON.stringify([[...kv], [...streams], ...(documents.size > 0 ? [[...documents]] : [])]),
     /** Everything that was ever given to the store to keep, also what was replaced, deleted or trimmed since: every value and every event, as text. */
     written: (): string => everWritten.join('\n'),
-    countNotes: false, jobsQueued: [] as JsonObject[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
+    countNotes: false, jobsQueued: [] as JsonObject[], looks: [] as { runId: string; at: number }[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
     kv: {
       async get(scope: { tenantId: string }, namespace: string, key: string) {
         const entry = kv.get(`${scope.tenantId}/${namespace}/${key}`);
@@ -84,7 +85,43 @@ export function memoryStorage(now: () => number): Storage & Failing {
         return 0;
       },
     },
-    jobs: { async enqueue(_scope: unknown, job: { payload: JsonObject }) { await write(); self.jobsQueued.push(job.payload); return `job-${self.jobsQueued.length}`; } },
+    documents: {
+      async get(scope: { tenantId: string }, collection: string, id: string) {
+        return structuredClone(documents.get(`${scope.tenantId}/${collection}/${id}`));
+      },
+      async put(scope: { tenantId: string }, collection: string, id: string, value: JsonObject, options: { ifVersion?: number } = {}) {
+        everWritten.push(JSON.stringify([collection, id, value]));
+        await write();
+        const name = `${scope.tenantId}/${collection}/${id}`;
+        const current = documents.get(name)?.version ?? 0;
+        if (options.ifVersion !== undefined && options.ifVersion !== current) conflict();
+        const row = { id, value: structuredClone(value), version: current + 1 };
+        documents.set(name, row);
+        late();
+        return structuredClone(row);
+      },
+      async delete(scope: { tenantId: string }, collection: string, id: string, options: { ifVersion?: number } = {}) {
+        await write();
+        const name = `${scope.tenantId}/${collection}/${id}`;
+        const current = documents.get(name)?.version ?? 0;
+        if (options.ifVersion !== undefined && options.ifVersion !== current) conflict();
+        late();
+        return documents.delete(name);
+      },
+      async query(scope: { tenantId: string }, collection: string, { where = {}, orderBy, limit = 100 }: { where?: JsonObject; orderBy?: { field: string; direction: string }; limit?: number } = {}) {
+        const rows = [...documents].filter(([name, { value }]) => name.startsWith(`${scope.tenantId}/${collection}/`) && Object.entries(where).every(([field, wanted]) => value[field] === wanted)).map(([, row]) => structuredClone(row));
+        if (orderBy) rows.sort((a, b) => (String(a.value[orderBy.field]) < String(b.value[orderBy.field]) ? -1 : 1) * (orderBy.direction === 'asc' ? 1 : -1));
+        return { items: rows.slice(0, limit) };
+      },
+    },
+    jobs: {
+      async enqueue(_scope: unknown, job: { queue: string; payload: JsonObject; runAt?: string }) {
+        await write();
+        if (job.queue === 'runtime.runs') return void self.looks.push({ runId: String(job.payload['runId']), at: Date.parse(job.runAt ?? '') });
+        self.jobsQueued.push(job.payload);
+        return `job-${self.jobsQueued.length}`;
+      },
+    },
   };
   let lost = false;
   /** The write took effect, and the answer was lost on its way back. */

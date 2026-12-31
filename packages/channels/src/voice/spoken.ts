@@ -22,9 +22,18 @@ const NUMBER = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
 const END = String.raw`(?![\p{L}\p{N}]|[.,]\d)`;
 const START = String.raw`(?<![\p{L}\p{N}]|\d[.,])`;
 const BETWEEN = String.raw`(?:-|[ \u00a0]?\u2013[ \u00a0]?)`;
+/**
+ * The signs behind which the first figures of a number are hidden, in groups. No two parts of these
+ * take the same sign in more than one way, and what stands before no number is taken all the same,
+ * so that it is not looked at again from every sign in it: a line of nothing but such signs must
+ * not hold the server.
+ */
+const HIDES = String.raw`[*•●xX]{2,}`;
+const STARS = String.raw`(?<![*•●])[*•●]{2}(?:[*•●]|${HIDES})?`;
+const CROSSES = String.raw`(?<![\p{L}\p{N}])[xX]{4}(?:[xX]|${HIDES})?`;
 const PIECES = new RegExp([
   String.raw`(?<url>https?:\/\/[^\s)»”"]+)`,
-  String.raw`(?:[*•●]{2,}|(?<![\p{L}\p{N}])[xX]{4,})(?:[ -]?[*•●xX]{2,})*[ -]?(?<masked>\d{2,6})${END}`,
+  String.raw`(?:${STARS}|${CROSSES})(?:[ -]${HIDES})*[ -]?(?<masked>\d{2,6})${END}`,
   String.raw`${START}(?<date>\d{4}-\d{2}-\d{2})(?:T(?<time>\d{2}:\d{2})(?<seconds>:\d{2}(?:\.\d+)?)?(?<zone>Z|[+-]\d{2}:\d{2})?)?${END}`,
   String.raw`${START}(?<bothFirst>[A-Z]{3})[ \u00a0]?(?<lowBoth>${NUMBER})${BETWEEN}\k<bothFirst>[ \u00a0]?(?<highBoth>${NUMBER})${END}`,
   String.raw`${START}(?<lowEach>${NUMBER})[ \u00a0]?(?<bothLast>[A-Z]{3})${BETWEEN}(?<highEach>${NUMBER})[ \u00a0]?\k<bothLast>${END}`,
@@ -35,7 +44,19 @@ const PIECES = new RegExp([
   String.raw`${START}(?<name>\p{Script=Latin}[\p{Script=Latin}\d]*(?:-[\p{Script=Latin}\d]+)*)${END}`,
   String.raw`${START}(?<grouped>\d{1,3}(?:,\d{3})+(?:\.\d+)?)${END}`,
   String.raw`${START}(?<long>\d{5,})${END}`,
+  String.raw`${STARS}(?:[ -]${HIDES})*(?![ -]?[\p{L}\p{N}])`,
 ].join('|'), 'gu');
+
+/** A number with more decimals than this is no sum. */
+const MOST_DECIMALS = 20;
+/** Each is made once: it takes longer than all the rest of a line, and a line can hold hundreds of sums. */
+const kept = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
+function formatOf<T extends Intl.NumberFormat | Intl.DateTimeFormat>(name: string, make: () => T): T {
+  const found = (kept.get(name) as T | undefined) ?? make();
+  kept.set(name, found);
+  return found;
+}
+const decimalsOf = (code: string): number | undefined => formatOf(code, () => new Intl.NumberFormat('en', { style: 'currency', currency: code })).resolvedOptions().maximumFractionDigits;
 
 const plain = (number: string): string => number.replaceAll(',', '').replace(/\.0+$/, '');
 const spelled = (run: string): string => [...run].join(' ');
@@ -52,23 +73,24 @@ const NONE: OwnCurrencies = new Set();
  */
 function isSum(code: string, sum: string, own: OwnCurrencies): boolean {
   if (!CURRENCIES.has(code) || RATHER_WORDS.has(code)) return false;
-  if (own.has(code)) return true;
-  const digits = new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits;
-  return digits === 0 ? /^-?\d{1,3}(?:,\d{3})+$/.test(sum) : (/\.(\d+)$/.exec(sum)?.[1]?.length ?? 0) === digits;
+  const written = /\.(\d+)$/.exec(sum)?.[1]?.length ?? 0;
+  if (own.has(code)) return written <= MOST_DECIMALS;
+  const digits = decimalsOf(code);
+  return digits === 0 ? /^-?\d{1,3}(?:,\d{3})+$/.test(sum) : written === digits;
 }
 
 function money(code: string, sum: string, language: string, whole: string, own: OwnCurrencies): string {
   if (!isSum(code, sum, own)) return whole.replace(sum, plain(sum));
   const number = plain(sum);
   const digits = /\.(\d+)$/.exec(number)?.[1]?.length ?? 0;
-  const format = new Intl.NumberFormat(language, { style: 'currency', currency: code, currencyDisplay: 'name', useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const format = formatOf(`${language} ${code} ${digits}`, () => new Intl.NumberFormat(language, { style: 'currency', currency: code, currencyDisplay: 'name', useGrouping: false, minimumFractionDigits: digits, maximumFractionDigits: digits }));
   return format.format(number as `${number}`).replace(/\p{Cf}/gu, '');
 }
 
 function dated(date: string, language: string): string | undefined {
   const at = Date.parse(`${date}T00:00:00Z`);
   if (Number.isNaN(at)) return undefined;
-  const parts = new Map(new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).formatToParts(at).map(({ type, value }) => [type, value]));
+  const parts = new Map(formatOf(language, () => new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })).formatToParts(at).map(({ type, value }) => [type, value]));
   return `${parts.get('day')} ${parts.get('month')} ${parts.get('year')}`;
 }
 

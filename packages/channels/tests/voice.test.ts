@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TurnResponse } from '@ameen/kernel';
 import { MOST_AT_ONCE, allVoiceWords, figuresOf, saysGoOn, spokenLine, spokenOf } from '../src/index.js';
+import { MASKS, inTime } from '../../../tools/tests/in-time.js';
 
 const answer = (text: string, more: Partial<TurnResponse> = {}): TurnResponse => ({
   tenantId: 'demo-bank', sessionId: 's', turnId: 't', status: 'answered', locale: 'en', text, ui: [], citations: [], receiptIds: [], strategyLevel: 'L1',
@@ -21,6 +22,16 @@ test('what stands around a figure changes, and the figure does not', () => {
     ['At: 2026-12-28T14:30:15+04:00', 'en', 'At: 28 December 2026, 14:30:15 UTC +04:00.'],
     ['Card number: ****4321', 'en', 'Card number: ending in 4 3 2 1.'],
     ['Card: **** **** **** 0021', 'en', 'Card: ending in 0 0 2 1.'],
+    ['Card: ****-****-4321', 'en', 'Card: ending in 4 3 2 1.'],
+    ['Card: ●●●● •••• 4321, paid', 'en', 'Card: ending in 4 3 2 1, paid.'],
+    ['Card: XXXX XXXX XXXX 4321', 'en', 'Card: ending in 4 3 2 1.'],
+    ['Card: xxxxx4321', 'en', 'Card: ending in 4 3 2 1.'],
+    ['Card: **xx-4321', 'en', 'Card: ending in 4 3 2 1.'],
+    // One cross is no sign for a hidden figure, and neither is half of a sum.
+    ['Card: **x4321', 'en', 'Card: **X 4 3 2 1.'],
+    ['** 99.50', 'en', '** 99.50.'],
+    ['Size xxx 12', 'en', 'Size xxx 12.'],
+    ['Code **xxab123', 'en', 'Code **xxab 1 2 3.'],
     ['البطاقة: ****4321', 'ar', 'البطاقة: ينتهي بـ 4 3 2 1.'],
     ['Order: DS-20417', 'en', 'Order: D S, 2 0 4 1 7.'],
     ['- id ab-1001, state shipped', 'en', 'id A B, 1 0 0 1, state shipped.'],
@@ -57,6 +68,29 @@ test('what stands around a figure changes, and the figure does not', () => {
     assert.equal(spokenLine(written, locale), spoken);
     assert.deepEqual(figuresOf(spoken), figuresOf(written.replace(/^1\. /, '1 ')), written);
   }
+});
+
+test('a line of nothing but signs that hide a number is done at once, in an answer too, and what stands behind it is said', () => {
+  for (const signs of MASKS) {
+    assert.match(inTime(() => spokenLine(`${signs} 99.50`, 'en')), /99\.50\.$/, signs.slice(0, 8));
+    const groups = signs.split(/[ -]/);
+    const hides = /^(?:[*•●]{2}|[xX]{4})/.test(signs) && groups[0] !== '**x' && groups.every((one) => one.length > 1);
+    const card = inTime(() => spokenLine(`Card: ${signs} 0021`, 'en'));
+    if (hides) assert.equal(card, 'Card: ending in 0 0 2 1.', signs.slice(0, 8));
+    else assert.match(card, /0021\.$|ending in 0 0 2 1\.$/, signs.slice(0, 8));
+    assert.ok(inTime(() => spokenLine(signs, 'en')).length > 0);
+    assert.match(inTime(() => spokenOf(answer(`I heard: “${signs}”.\nIt costs 99.50`))).parts.join(' '), /99\.50\.$/);
+  }
+});
+
+test('what else a line can be full of is done at once: sums, dates, names, zeros and points; a number with endless decimals is said as it is written', () => {
+  const own = new Set(['AED']);
+  for (const part of ['1 AED ', '1AED-', '1-1-', '2026-12-28 ', 'aa-', 'a1-', '1,111', '1 – ', '0', '1.0', '1 1 ', 'http://a ', '\u200b*', '. ', ')', 'x-', 'AED .0']) {
+    for (const end of ['', 'ع', '1', '.5', '-']) assert.ok(inTime(() => spokenLine(`${part.repeat(16_000 / part.length)}${end}`, 'en', 'link', own)).length > 0, part);
+  }
+  const decimals = `1.${'0'.repeat(150)}1`;
+  assert.equal(spokenLine(`AED ${decimals}`, 'en', 'link', own), `AED ${decimals}.`);
+  assert.deepEqual(['1.50', '2.000', '1.05', '10', '1.2.0', '1.20,00'].flatMap(figuresOf), ['1.5', '2', '1.05', '10', '1.2', '1.20,00']);
 });
 
 test('beside the currency of the tenant\'s own packs every number is a sum, in both languages; every other code stays strict', () => {

@@ -63,11 +63,11 @@ export class People {
     this.take(NOTHING);
   }
 
-  /** What came with an answer, or in reply to a question. */
+  /** What came with an answer, or in reply to a question. Where the server did not know, what stood here still stands, and it is asked again. */
   take(view: Handoff): void {
     this.#round += 1;
     this.#cancel();
-    this.#view = view;
+    this.#view = view.state === 'unknown' ? { ...this.#view, messages: [] } : view;
     for (const message of view.messages) if (!this.#shown.has(message.id)) this.#show(message);
     this.#draw();
     if (view.askAgainMs !== undefined) this.#wait(view.askAgainMs, view.askAgainMs);

@@ -215,3 +215,22 @@ test('it has words in both languages, and Arabic ones are used in an Arabic conv
   await w.write('موظف');
   assert.match(w.banner, /^يرد عليك موظف: خدمة العملاء/);
 });
+
+test('an answer whose server did not know where the request stands changes nothing here, and it is asked again', async () => {
+  const unknown = { state: 'unknown', messages: [], askAgainMs: 15_000 } as const;
+  const w = await open([done({ handoff: view('taken', [said('c.1', 'One moment.')]) }), done({ status: 'with_person', text: '', handoff: unknown })]);
+  await w.write('a person please');
+  const before = w.banner;
+  assert.match(before, /^A person answers you/);
+  await w.write('hello?');
+  assert.equal(w.banner, before);
+  w.answers.push(json(view('taken', [said('c.2', 'Here I am.')])));
+  assert.equal(await w.pass(), 15_000);
+  assert.deepEqual([w.asked.at(-1)?.body['after'], w.lines('person').length], ['c.1', 2]);
+  // Where nothing was known before, one question settles it.
+  const fresh = await open([done({ handoff: unknown }), json(view('none'))]);
+  await fresh.write('hello');
+  assert.equal(fresh.banner, '');
+  await fresh.pass();
+  assert.deepEqual([fresh.banner, fresh.planned.length], ['', 0]);
+});

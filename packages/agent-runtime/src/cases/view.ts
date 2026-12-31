@@ -3,7 +3,7 @@ import { ErrorCodes, PlatformError, type AuthLevel, type CustomerRef, type Hando
 import { say } from '../messages.js';
 import type { Switches } from '../switches.js';
 import type { Cases } from './cases.js';
-import { reaches } from './fold.js';
+import { allGiven, isGiven, reaches } from './fold.js';
 import type { CaseState, Said } from './types.js';
 import { LEAVE, titled, wordsOf } from './words.js';
 
@@ -19,6 +19,8 @@ export interface Found {
 interface Entry {
   readonly state: CaseState;
   readonly said: Said;
+  /** The id of a message before it that they are not given with it. */
+  readonly behind?: string;
 }
 export interface Shown {
   readonly view: HandoffView | undefined;
@@ -26,29 +28,55 @@ export interface Shown {
   readonly given: readonly Entry[];
 }
 
+/** For an answer that could not find out. That is not the same as nothing. */
+export const NOT_KNOWN: Shown = { view: { state: 'unknown', messages: [], askAgainMs: WAITING_MS }, given: [] };
+
 const idOf = ({ state, said }: Entry): string => `${state.id}.${said.sequence}`;
 const entriesOf = ({ open, ended }: Found): Entry[] => [...ended, ...(open ? [open] : [])].flatMap((state) => state.said.map((said) => ({ state, said })));
-const isFetched = ({ state, said }: Entry): boolean => said.sequence <= state.fetched;
+const isFetched = ({ state, said }: Entry): boolean => isGiven(state, said.sequence);
 
 /**
- * What of these somebody at this level may be given, in the order it was said, up to the first
- * they may not: what stands behind that waits with it. One that was fetched before, by whoever was
- * signed in for it, holds nothing back.
+ * What of these somebody at this level may be given, in the order it was said. From the first they
+ * may not, what a person wrote waits with it. What became of the case does not: nobody is left to
+ * believe that a person answers. One that was fetched before, by whoever was signed in for it,
+ * holds nothing back.
  */
 function upTo(entries: readonly Entry[], level: AuthLevel): { readonly shown: Entry[]; readonly blocked: boolean } {
   const shown: Entry[] = [];
+  let behind: string | undefined;
   for (const entry of entries) {
-    if (reaches(level, entry.said.level)) shown.push(entry);
-    else if (!isFetched(entry)) return { shown, blocked: true };
+    const may = reaches(level, entry.said.level);
+    if (behind === undefined && may) shown.push(entry);
+    else if (behind === undefined && !isFetched(entry)) behind = idOf(entry);
+    else if (behind !== undefined && may && entry.said.what !== 'message') shown.push({ ...entry, behind });
   }
-  return { shown, blocked: false };
+  return { shown, blocked: behind !== undefined };
+}
+
+/** What a client has that names this one as its last. One it was given past a message that waited says nothing of that message, nor of what a person wrote after it. */
+function hadWith(entries: readonly Entry[], place: number, level: AuthLevel): Entry[] {
+  const named = entries[place];
+  const behind = named?.state.ahead.find(({ sequence }) => sequence === named.said.sequence)?.behind;
+  const waited = behind === undefined ? -1 : entries.findIndex((entry) => idOf(entry) === behind);
+  return upTo(entries.slice(0, place + 1), level).shown.filter((entry) => waited < 0 || entry.said.what !== 'message' || entries.indexOf(entry) < waited);
+}
+
+/** What is new for a client whose last is at `place`: what stands behind that, and what did not come with it. What it was given while that one waited is not new. */
+function newSince(entries: readonly Entry[], place: number, level: AuthLevel): Entry[] {
+  if (place < 0) return entries.filter((entry) => !isFetched(entry));
+  const had = new Set(hadWith(entries, place, level).map(idOf));
+  return entries.filter((entry, index) => {
+    if (index <= place) return !isFetched(entry) && !had.has(idOf(entry));
+    const past = entry.state.ahead.find(({ sequence }) => sequence === entry.said.sequence);
+    return past === undefined || entries.findIndex((one) => idOf(one) === past.behind) > place;
+  });
 }
 
 /** Where things stand, and what is new since `after`, or since the last that was fetched. `without`: said by the answer itself. */
 export function shownOf(found: Found, { level, locale, after, without }: { readonly level: AuthLevel; readonly locale: Locale; readonly after?: string; readonly without?: string }): Shown {
   const entries = entriesOf(found);
   const place = after === undefined ? -1 : entries.findIndex((entry) => idOf(entry) === after);
-  const { shown, blocked } = upTo(place < 0 ? entries.filter((entry) => !isFetched(entry)) : entries.slice(place + 1), level);
+  const { shown, blocked } = upTo(newSince(entries, place, level), level);
   const { open } = found;
   if (!open && shown.length === 0 && !blocked) return { view: undefined, given: [] };
   const messages = shown.filter((entry) => idOf(entry) !== without).map((entry): HandoffMessage => ({ id: idOf(entry), at: entry.said.at, from: entry.said.what === 'message' ? 'person' : 'platform', name: titled(entry.said.title, locale, entry.state.queue), text: wordsOf(entry.said, entry.state, locale) }));
@@ -59,13 +87,37 @@ export function shownOf(found: Found, { level, locale, after, without }: { reado
   return { view, given: shown };
 }
 
+/** Counts these as fetched. */
+async function mark(cases: Cases, scope: TenantScope, given: readonly Entry[]): Promise<(CaseState | undefined)[]> {
+  const states: (CaseState | undefined)[] = [];
+  for (const id of new Set(given.map(({ state }) => state.id))) {
+    const mine = given.filter(({ state }) => state.id === id);
+    states.push(await cases.change(scope, id, (now) => {
+      const ahead = mine.filter(({ behind, said: { sequence } }) => behind !== undefined && !isGiven(now, sequence)).map(({ behind = '', said: { sequence } }) => ({ sequence, behind }));
+      const has = (sequence: number): boolean => isGiven(now, sequence) || mine.some(({ said }) => said.sequence === sequence);
+      const gap = now.said.findIndex(({ sequence }) => !has(sequence));
+      const upTo = gap === 0 ? now.fetched : Math.max(now.fetched, now.said.at(gap < 0 ? -1 : gap - 1)?.sequence ?? 0);
+      return upTo > now.fetched || ahead.length > 0 ? [{ type: 'fetched', data: { upTo, ...(ahead.length > 0 ? { ahead } : {}) } }] : undefined;
+    }));
+  }
+  return states;
+}
+
 /** Counts these as fetched. A case that has ended and has nothing more to say is no longer named. Should this fail, they are given once more. */
 export async function fetched(cases: Cases, scope: TenantScope, given: readonly Entry[]): Promise<void> {
-  const last = new Map(given.map(({ state, said }) => [state.id, said.sequence]));
-  for (const [id, sequence] of last) {
-    const state = await cases.change(scope, id, (now) => (now.fetched >= sequence ? undefined : [{ type: 'fetched', data: { upTo: sequence } }]));
-    if (state?.phase === 'closed' && state.said.every((said) => said.sequence <= state.fetched)) await cases.store.told(scope, state);
-  }
+  for (const state of await mark(cases, scope, given)) if (state?.phase === 'closed' && allGiven(state)) await cases.store.told(scope, state);
+}
+
+/**
+ * Makes sure that what goes past a message that waits is known as that before it is given: whoever
+ * names it later must not make that message count as fetched. Where that cannot be written, or this
+ * answer may reach nobody, it waits as well.
+ */
+export async function sureOf(cases: Cases, scope: TenantScope, shown: Shown, arrives = true): Promise<Shown> {
+  const past = shown.given.filter(({ behind }) => behind !== undefined);
+  if (past.length === 0 || !shown.view || (arrives && (await mark(cases, scope, past).then(() => true, () => false)))) return shown;
+  const ids = new Set(past.map(idOf));
+  return { view: { ...shown.view, messages: shown.view.messages.filter(({ id }) => !ids.has(id)) }, given: shown.given.filter((entry) => !past.includes(entry)) };
 }
 
 export interface MessagesAsked {
@@ -84,10 +136,10 @@ export async function messagesOf(cases: Cases, switches: Switches, scope: Tenant
   const found = await cases.store.of(scope, cases.store.keyOf(scope, customer.id, cases.nameOf(scope, sessionId)));
   if (after !== undefined) {
     const entries = entriesOf(found);
-    const place = entries.findIndex((entry) => idOf(entry) === after);
     // Only what somebody at this level was given counts: another level cannot make what waits for it go away.
-    const { shown } = upTo(entries.slice(0, place + 1), customer.authLevel);
-    await fetched(cases, scope, shown.filter((entry) => !isFetched(entry)));
+    const had = hadWith(entries, entries.findIndex((entry) => idOf(entry) === after), customer.authLevel);
+    await fetched(cases, scope, had.filter((entry) => !isFetched(entry) || (entry.state.phase === 'closed' && idOf(entry) === after)));
   }
-  return shownOf(found, { level: customer.authLevel, locale, ...(after === undefined ? {} : { after }) }).view ?? { state: 'none', messages: [] };
+  const shown = await sureOf(cases, scope, shownOf(found, { level: customer.authLevel, locale, ...(after === undefined ? {} : { after }) }));
+  return shown.view ?? { state: 'none', messages: [] };
 }

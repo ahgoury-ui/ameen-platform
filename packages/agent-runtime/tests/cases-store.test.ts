@@ -87,6 +87,9 @@ test('whichever write of a change fails, the job that was queued before it puts 
       const b = bench();
       b.storage.countNotes = true;
       for (const before of steps.slice(0, index)) await before(b);
+      // What the steps before queued is done: only what this one queues counts for it.
+      b.storage.caseJobs.splice(0);
+      const was = (await b.cases.read(SHOP, 'case_1'))?.sequence ?? 0;
       [b.storage.failAt, b.storage.failHow] = [b.storage.writes + at, how];
       const failed = await step(b).then(() => false, () => true);
       const reached = how === 'down' ? b.storage.writes >= (b.storage.failAt ?? Infinity) : b.storage.failAt === undefined;
@@ -97,7 +100,10 @@ test('whichever write of a change fails, the job that was queued before it puts 
       }
       const jobs = b.storage.caseJobs.splice(0);
       const state = await b.cases.read(SHOP, 'case_1');
-      if (state) assert.ok(jobs.length > 0, `${index}/${at}: nothing would look at the case`);
+      if (state && state.sequence > was) {
+        assert.ok(jobs.some((job) => job.at === START + 15_000), `${index}/${at} ${how}: nothing would put the case right`);
+        assert.ok(jobs.some((job) => job.at === dueOf(state)?.at), `${index}/${at} ${how}: nothing would look at the case when its time comes`);
+      }
       for (const { payload } of jobs) await b.cases.settle(SHOP, String(payload['caseId']));
       const row = (await b.cases.rows(SHOP, {})).rows[0];
       assert.deepEqual([row?.state, row?.sequence], [state?.phase, state?.sequence], `${index}/${at} ${how} ${failed}`);

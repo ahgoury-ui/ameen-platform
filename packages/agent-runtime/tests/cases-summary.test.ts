@@ -166,7 +166,7 @@ test('a model that fails, and a person who ends the case meanwhile, leave everyt
   const slow = await waiting({ ...WORDS });
   const node = slow.node({ wording: 'model', model: { generate: async () => (await meanwhile(), { content: GOOD, finishReason: 'stop', route: { modelRef: 'fake' } }) } as never });
   await slow.runtime.desk.take(SHOP, slow.id, SARA);
-  meanwhile = () => slow.runtime.desk.end(SHOP, slow.id, { ...SARA, as: 'solved' });
+  meanwhile = async () => void (await slow.runtime.desk.end(SHOP, slow.id, { ...SARA, as: 'solved' }));
   assert.equal(await node.desk.look(SHOP, { caseId: slow.id, words: true }), 'nothing');
   assert.equal((await slow.only()).worded, undefined);
   assert.deepEqual(audits(slow, 'runtime.case.summary'), []);

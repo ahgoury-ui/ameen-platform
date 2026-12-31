@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@ameen/kernel';
-import { DAY, ESCALATES, HOUR, QUEUES, SHOP, caseBench, named } from './cases-kit.js';
+import { DAY, ESCALATES, HOUR, QUEUES, SHOP, caseBench, named, type CaseBench } from './cases-kit.js';
 import { audits, pressOn, type Harness, type HarnessOptions } from './harness.js';
+import { staff } from './runs-kit.js';
 
 const NOTE = 'order note: leave it at the door';
 /** Asks for a note and says yes to it: the gateway sends that to a person. */
@@ -190,4 +191,48 @@ test('what was refused, declined or left unknown is on the case as such', async 
   const deeds = (await h.only()).lines.flatMap((line) => line.deeds ?? []).map(({ action, outcome, reason }) => [action, outcome, reason]);
   assert.deepEqual(deeds.slice(0, 1), [['orders.status', 'refused', 'policy_denied']]);
   assert.ok(deeds.some(([action, outcome, reason]) => action === 'orders.cancel' && outcome === 'refused' && reason === 'declined'), JSON.stringify(deeds));
+});
+
+/** As many lines of the customer as leave this many places for theirs, and none of the last ones, which are for staff. */
+async function filled(h: CaseBench, left: number): Promise<void> {
+  const state = await h.only();
+  const line = (index: number) => ({ type: 'line' as const, data: { key: `f:${index}`, from: 'customer' as const, text: 'x', at: '2026-12-24T08:00:00.000Z', level: 'authenticated' as const } });
+  await h.cases.add(SHOP, state, ...Array.from({ length: 280 - left - state.lines.length }, (_, index) => line(index)));
+}
+
+test('one more request for a person on a case that is full keeps its reason, not its message, and the customer reads that', async () => {
+  const h = await caseBench(ESCALATES);
+  await escalate(h);
+  await filled(h, 0);
+  const { response } = await escalate(h, { sessionId: 's-2' });
+  assert.match(response.text, /has to decide on this[\s\S]*Your request is still in the queue “Returns”[\s\S]*Your request has no room for more messages, so this one was not added\.$/);
+  assert.doesNotMatch(response.text, /It was added/);
+  const state = await h.only();
+  assert.deepEqual([state.lines.length, state.reasons.length], [280, 2]);
+  assert.match((await escalate(h, { sessionId: 's-3', locale: 'ar' })).response.text, /لا يتسع طلبك لمزيد من الرسائل/);
+  await h.runtime.desk.take(SHOP, state.id, { principal: staff('staff-sara') });
+  assert.deepEqual(await h.runtime.desk.send(SHOP, state.id, { principal: staff('staff-sara'), text: 'I am here.', key: 'message-1' }), { sent: true }, 'the room of the staff is there');
+});
+
+test('a case holds fifty reasons, and who comes after that is not told that it was added', async () => {
+  const h = await caseBench(ESCALATES);
+  await escalate(h);
+  const reason = (index: number) => ({ type: 'reason' as const, data: { why: 'policy' as const, at: '2026-12-24T08:00:00.000Z', turn: `turn_${index}` } });
+  await h.cases.add(SHOP, await h.only(), ...Array.from({ length: 49 }, (_, index) => reason(index)));
+  const { response } = await escalate(h, { sessionId: 's-2' });
+  assert.equal((await h.only()).reasons.length, 50);
+  assert.doesNotMatch(response.text, /It was added/);
+  assert.match(response.text, /has no room for more/);
+});
+
+test('when the message still fits and the answer does not, the message is there, and nothing is said that is not so', async () => {
+  const h = await caseBench(ESCALATES);
+  await escalate(h);
+  await filled(h, 1);
+  const { response } = await h.tell('where is order ab-1001?');
+  assert.doesNotMatch(response.text, /no room/);
+  const { lines } = await h.only();
+  assert.deepEqual([lines.length, lines.at(-1)?.from, lines.at(-1)?.text], [280, 'customer', 'where is order ab-1001?']);
+  assert.match((await h.tell('where is order ab-1002?')).response.text, /no room for more messages, so this one was not added\.$/);
+  assert.equal((await h.only()).lines.length, 280);
 });

@@ -128,3 +128,14 @@ test('what else was asked for in the same message is answered beside it', async 
   assert.match(response.text, /queue “Returns”/);
   assert.deepEqual(h.requests.map(({ actionId }) => actionId), ['orders.status']);
 });
+
+test('two things of one message that come to a person are both on the case', async () => {
+  const outcome: HarnessOptions['outcome'] = (request, executed) => (request.actionId === 'orders.status' ? { status: 'escalated', receiptId: 'rcpt-esc-1', queue: 'service' } : executed());
+  const h = await caseBench({ sections, outcome });
+  const { response } = await h.tell('where is order ab-1001 and I want to speak to a person');
+  const { reasons, queue } = await h.only();
+  assert.deepEqual(reasons.map(({ why, action, receipt }) => [why, action, receipt]).sort(), [['asked', PERSON, undefined], ['policy', 'orders.status', 'rcpt-esc-1']]);
+  // Where the second would have gone is on it too.
+  assert.deepEqual(reasons.map(({ asked }) => asked), [undefined, queue === 'service' ? 'returns' : 'service']);
+  assert.equal(response.text.match(/in the queue/g)?.length, 1, 'and the customer is told once where it is');
+});

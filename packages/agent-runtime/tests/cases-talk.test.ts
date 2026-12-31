@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { JsonObject, TurnResponse } from '@ameen/kernel';
 import { ESCALATES, SHOP, byStaff, caseBench, type CaseBench } from './cases-kit.js';
 import { audits, type HarnessOptions } from './harness.js';
-import { PAUSE } from './runs-kit.js';
+import { PAUSE, staff } from './runs-kit.js';
 
 const NOTE = 'order note: leave it at the door';
 const LEAVE = { kind: 'ui_action', actionId: 'leave_case' } as const;
@@ -318,4 +318,45 @@ test('in safe mode a person is written to as before', async () => {
   await h.runtime.switches.set(SHOP, { mode: 'safe', by: { kind: 'staff', id: 'staff-ops' }, reason: 'a test' });
   const { response } = await h.tell('hello');
   assert.deepEqual([response.status, texts(response).at(-1)], ['with_person', 'One.']);
+});
+
+test('a run that needs its customer while a person has the case asks for nothing and takes nothing for an answer, and asks once the assistant is back', async () => {
+  const h = await taken(ESCALATES, [PAUSE]);
+  const order = { order: 'ab-1001' };
+  await h.begin('pause', { at: 'ok', values: { which: order } });
+  await h.jobs();
+  assert.deepEqual([(await h.run()).waitsFor, (await h.run()).wait?.what], ['customer', 'assent']);
+  for (const text of ['hello?', 'yes', 'ab-1001', 'cancel']) {
+    const { response } = await h.tell(text);
+    assert.deepEqual([response.status, response.text, response.confirmation, response.ui], ['with_person', '', undefined, []], text);
+  }
+  await h.jobs();
+  assert.deepEqual([(await h.run()).waitsFor, (await h.run()).assent, h.executed.get('orders.pause')], ['customer', undefined, undefined], 'what was written to the person is no yes to the run');
+  await h.end();
+  assert.notEqual((await h.tell('yes')).response.status, 'with_person');
+  assert.equal(h.executed.get('orders.pause'), undefined, 'nor is a yes to a question that was not shown');
+  const shown = (await h.tell('please go on with my delivery')).response;
+  assert.match(`${shown.text} ${JSON.stringify(shown.ui)}`, /Pause a delivery|ab-1001/);
+});
+
+test('staff approve a step of a run while a person has the case: it is carried out once, and told when the assistant is back', async () => {
+  const h = await taken(ESCALATES, [PAUSE]);
+  const order = { order: 'ab-1001' };
+  await h.begin('pause', { at: 'ok', values: { which: order }, assent: { step: 'do', digest: h.digest('orders.pause', order), at: new Date(h.clock.now()).toISOString() } as never });
+  await h.jobs();
+  const run = await h.run();
+  assert.equal(run.waitsFor, 'approval');
+  await h.runtime.runs.decide(SHOP, run.id, { principal: staff('staff-omar'), digest: run.wait?.digest ?? '', accepted: true });
+  await h.jobs();
+  assert.equal(h.executed.get('orders.pause'), 1);
+  await h.runtime.runs.report(SHOP, run.id, { principal: staff('staff-omar'), event: 'parcel-back' });
+  await h.jobs();
+  assert.equal((await h.run()).outcome?.end, 'completed');
+  const silent = (await h.tell('hello?')).response;
+  assert.deepEqual([silent.status, silent.text], ['with_person', '']);
+  assert.equal((await h.only()).phase, 'taken');
+  await h.end();
+  assert.match((await h.tell('where is order ab-1001?')).response.text, /The parcel is back\./);
+  assert.doesNotMatch((await h.tell('where is order ab-1001?')).response.text, /The parcel is back\./, 'once');
+  assert.equal(h.executed.get('orders.pause'), 1);
 });

@@ -10,7 +10,7 @@ import { hasRoom } from './fold.js';
 import { answerLine, customerLine, messageOf, type Message } from './history.js';
 import type { HandoffSettings } from './settings.js';
 import type { CaseEvent, CaseState, Deed, Line } from './types.js';
-import { fetched, shownOf, type Found, type Shown } from './view.js';
+import { fetched, shownOf, sureOf, type Found, type Shown } from './view.js';
 
 export interface OfTurn {
   readonly scope: TenantScope;
@@ -71,11 +71,11 @@ export class CaseOfTurn {
   }
 
   /** What the customer is given beside the answer: where their request stands, and what people wrote. */
-  async shown(locale: string): Promise<Shown> {
+  async shown(locale: string, again = false): Promise<Shown> {
     const { scope, request: { customer, sessionId } } = this.of;
     const { store } = this.cases;
     const found = await store.of(scope, store.keyOf(scope, customer.id, this.cases.nameOf(scope, sessionId)));
-    return shownOf(found, { level: customer.authLevel, locale, ...(this.left === undefined ? {} : { without: this.left }) });
+    return sureOf(this.cases, scope, shownOf(found, { level: customer.authLevel, locale, ...(this.left === undefined ? {} : { without: this.left }) }), !again);
   }
 
   /** After the answer was given back. */
@@ -107,7 +107,7 @@ export class CaseOfTurn {
     return { text, state };
   }
 
-  /** After the answer was kept: the message and the answer are on the case that waits, or was taken in the meantime. A case that has ended meanwhile takes nothing more. */
+  /** After the answer was kept: the message and the answer are on the case that waits, or was taken in the meantime. The message stands there too when only it fits, as the customer was told. A case that has ended meanwhile takes nothing more. */
   async noteAnswer(text: string, deeds: readonly Deed[]): Promise<void> {
     const id = this.handed?.caseId ?? this.before?.id;
     if (id === undefined || this.aside) return;
@@ -115,7 +115,10 @@ export class CaseOfTurn {
     await this.cases.change(this.of.scope, id, (state) => {
       if (state.phase === 'closed') return undefined;
       const missing = [this.line, answer].filter((line) => line.text !== '' && !state.lines.some(({ key }) => key === line.key));
-      return missing.every((line) => hasRoom(state, line.from, line.text)) ? missing.map((data): CaseEvent => ({ type: 'line', data })) : undefined;
+      const [first, second] = missing;
+      if (!first || !hasRoom(state, first.from, first.text)) return undefined;
+      const both = second && hasRoom({ lines: [...state.lines, { ...first, sequence: state.sequence }], chars: state.chars + first.text.length }, second.from, second.text);
+      return (both ? missing : [first]).map((data): CaseEvent => ({ type: 'line', data }));
     });
   }
 }
@@ -126,10 +129,12 @@ export class CaseOfTurn {
  */
 export async function handedOver(ctx: TurnContext, parts: readonly Part[]): Promise<Part[]> {
   const first = parts.find(({ passOn }) => passOn);
-  if (!first?.passOn) return [...parts];
-  const { why, queue, action, receipt } = first.passOn;
+  if (!first) return [...parts];
+  const [one, ...also] = parts.flatMap(({ passOn }) => (passOn ? [passOn] : [])).map(({ why, queue, action, receipt }) =>
+    ({ why, ...(queue === undefined ? {} : { queue }), about: { turn: ctx.turnId, ...(action === undefined ? {} : { action }), ...(receipt === undefined ? {} : { receipt }) } }));
+  if (!one) return [...parts];
   const told = (await ctx.journal.step('case', async () => {
-    const asked = { seed: ctx.turnId, why, ...(queue === undefined ? {} : { queue }), about: { turn: ctx.turnId, ...(action === undefined ? {} : { action }), ...(receipt === undefined ? {} : { receipt }) } };
+    const asked = { seed: ctx.turnId, ...one, ...(also.length === 0 ? {} : { also }) };
     const { how, text, caseId } = ctx.cases ? await ctx.cases.handOn(asked, ctx.locale) : { how: 'nobody' as const, text: say('nobodyTold', ctx.locale), caseId: undefined };
     return { how, text, ...(caseId === undefined ? {} : { caseId }) };
   })) as unknown as Handed;

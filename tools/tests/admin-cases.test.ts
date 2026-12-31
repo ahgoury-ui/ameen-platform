@@ -141,7 +141,8 @@ test('a person takes a request, talks with the customer and gives it back, and w
 
   await t.test('it goes back to the assistant, who goes on; a reading is on record except for whoever has the request', async () => {
     await ok('demo-desk', `${at}/note`, { text: 'All is well.' });
-    await ok('demo-desk', `${at}/end`, { as: 'to_assistant', note: 'Told them.' });
+    for (let index = 1; index < 50; index += 1) await ok('demo-desk', `${at}/note`, { text: `And note ${index}.` });
+    assert.deepEqual(await ok('demo-desk', `${at}/end`, { as: 'to_assistant', note: 'Told them.' }), { done: true, noteKept: false }, 'it ends, and whoever ended it is told of the note');
     assert.notEqual((await say('track my order DS-10001')).status, 'with_person');
     const readings = (await world.ledger(SHOP, 'admin.personal_data.read')).filter(({ data }) => data['what'] === 'cases');
     assert.deepEqual(readings.map(({ data }) => [data['masked'], data['item'] === at.slice(CASES.length + 1)]), [[true, true], [true, true], [true, true], [true, true]]);

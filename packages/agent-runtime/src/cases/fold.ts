@@ -15,7 +15,7 @@ function begun({ event, sequence }: Placed): CaseState | undefined {
   const { lines, ...opening } = event.data;
   const state: CaseState = {
     id: opening.id, sequence, phase: 'waiting', opening, queue: opening.queue, title: opening.title, reasons: [opening.reason], level: opening.level, lines: [], notes: [], said: [], chars: 0,
-    waitsSince: opening.at, owedSince: opening.at, lastAt: opening.at, endedAt: '', fetched: sequence, sent: sequence,
+    waitsSince: opening.at, owedSince: opening.at, lastAt: opening.at, endedAt: '', fetched: sequence, ahead: [], sent: sequence,
   };
   return lines.reduce((so, line) => ({ ...withLine(so, line, sequence), owedSince: opening.at, lastAt: opening.at }), state);
 }
@@ -24,7 +24,7 @@ function begun({ event, sequence }: Placed): CaseState | undefined {
 function ofRow(row: CaseRow, sequence: number): CaseState {
   const { id, key, queue, title, reasons, customerId, persons, level, locale, since, endedAt, times, end, last } = row;
   return {
-    id, sequence, phase: 'closed', queue, title, reasons, level, lines: [], notes: [], said: [], chars: 0, waitsSince: since, lastAt: last?.at ?? since, endedAt, fetched: sequence, sent: sequence, emptied: row, ...(end === undefined ? {} : { end }),
+    id, sequence, phase: 'closed', queue, title, reasons, level, lines: [], notes: [], said: [], chars: 0, waitsSince: since, lastAt: last?.at ?? since, endedAt, fetched: sequence, ahead: [], sent: sequence, emptied: row, ...(end === undefined ? {} : { end }),
     opening: { id, key, queue, title, reason: reasons[0] ?? { why: 'asked', at: since }, ...(customerId === undefined ? {} : { customerId }), persons, level, locale, times, record: 0, at: since },
   };
 }
@@ -62,9 +62,9 @@ export function after(state: CaseState, { event, sequence }: Placed): CaseState 
       delete next.owedSince;
       return { ...next, phase: 'closed', end, endedAt: at, notes: note ? [...state.notes, note] : state.notes, said: told('closed', at, state.title, end) };
     }
-    case 'fetched': return { ...next, fetched: Math.max(state.fetched, event.data.upTo) };
+    case 'fetched': return { ...next, fetched: Math.max(state.fetched, event.data.upTo), ahead: [...state.ahead, ...(event.data.ahead ?? [])] };
     // What was sent need not be fetched. What could not be sent waits for that, and everything behind it too, so that nothing arrives out of its order.
-    case 'sent': return event.data.failed ? { ...next, stuck: event.data.upTo } : { ...next, sent: Math.max(state.sent, event.data.upTo), fetched: Math.max(state.fetched, event.data.upTo) };
+    case 'sent': return event.data.failed ? { ...next, stuck: event.data.upTo } : event.data.behind !== undefined ? { ...next, ahead: [...state.ahead, { sequence: event.data.upTo, behind: event.data.behind }] } : { ...next, sent: Math.max(state.sent, event.data.upTo), fetched: Math.max(state.fetched, event.data.upTo) };
     case 'worded': return { ...next, worded: event.data };
     case 'suggested': return { ...next, suggested: event.data.items };
     case 'emptied': return ofRow(event.data.row as unknown as CaseRow, sequence);
@@ -80,6 +80,11 @@ export function foldCase(events: readonly { readonly type: string; readonly data
   }
   return state;
 }
+
+/** Whether the customer has what was said there. */
+export const isGiven = ({ fetched, ahead }: Pick<CaseState, 'fetched' | 'ahead'>, sequence: number): boolean => sequence <= fetched || ahead.some((one) => one.sequence === sequence);
+/** Whether they have everything that was said. */
+export const allGiven = (state: CaseState): boolean => state.said.every(({ sequence }) => isGiven(state, sequence));
 
 const ms = (at: string): number => Date.parse(at);
 
@@ -103,6 +108,10 @@ export function rowOf(state: CaseState): CaseRow {
     ...(holder ? { holder: { id: holder.id, since: holder.since } } : {}), ...(last ? { last: { from: last.from, at: last.at } } : {}), ...(owedSince === undefined ? {} : { owedSince }), lines: lines.length, ...(end === undefined ? {} : { end }), times: opening.times,
   };
 }
+
+/** The lowest level its conversation can have now, as far as the case says: that of the opening, or of anything its customer wrote since, wherever that was. */
+export const levelThere = ({ opening, lines }: Pick<CaseState, 'opening' | 'lines'>): AuthLevel =>
+  lines.filter(({ from, sequence }) => from === 'customer' && sequence > 1).reduce((lowest, { level }) => (reaches(lowest, level) ? level : lowest), opening.here ?? opening.level);
 
 /** Whether a line still finds room. The last places are for whoever answers. */
 export function hasRoom({ lines, chars }: Pick<CaseState, 'lines' | 'chars'>, from: Line['from'], text: string): boolean {

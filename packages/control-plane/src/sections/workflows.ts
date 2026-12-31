@@ -9,10 +9,10 @@ const id = ({ params }: Call): string => params['id'] as string;
 export function workflowRoutes({ runtime: { runs } }: ControlPlaneDeps): readonly Route[] {
   return routes('tenant', 'workflows', [
     {
-      method: 'GET', path: '/workflow-runs', permission: ['conversations.read', 'actions.confirm', 'audit.read'], writes: false, personal: RUNS, input: { ...PAGE, waitsFor: 'text?' }, summary: 'Runs of workflows, newest first, or those that wait for one thing (`approval`, `event`, `time`, `customer`, `second`, `outcome`), the longest waiting first.',
+      method: 'GET', path: '/workflow-runs', permission: ['conversations.read', 'conversations.handle', 'actions.confirm', 'audit.read'], writes: false, personal: RUNS, input: { ...PAGE, waitsFor: 'text?' }, summary: 'Runs of workflows, newest first, or those that wait for one thing (`approval`, `event`, `time`, `customer`, `second`, `outcome`), the longest waiting first.',
       run: async ({ scope, input }) => runs.list(scope, { ...input.page(), ...(input.has('waitsFor') ? { waitsFor: input.text('waitsFor') } : {}) }),
     },
-    { method: 'GET', path: '/workflow-runs/:id', permission: ['conversations.read', 'actions.confirm', 'audit.read'], writes: false, personal: RUNS, input: NONE, summary: 'One run: its steps, what it waits for, its values and its receipts. For an approval, the action with its values and the digest that goes with the decision.', run: async (call) => ({ run: await runs.get(call.scope, id(call)) }) },
+    { method: 'GET', path: '/workflow-runs/:id', permission: ['conversations.read', 'conversations.handle', 'actions.confirm', 'audit.read'], writes: false, personal: RUNS, input: NONE, summary: 'One run: its steps, what it waits for, its values and its receipts. For an approval, the action with its values and the digest that goes with the decision.', run: async (call) => ({ run: await runs.get(call.scope, id(call)) }) },
     {
       method: 'POST', path: '/workflow-runs/:id/decision', permission: ['actions.confirm'], writes: true, input: { accepted: 'flag', digest: 'text' }, summary: 'Approves or refuses what a run waits for. Never by anyone the run counts as, and not twice by the same person in one run.',
       async run(call) {

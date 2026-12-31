@@ -101,7 +101,11 @@ async function confirming(walk: Walk, answer: Extract<ActionOutcome, { status: '
   if (!stage.here) return closeFirst(walk, sending, () => forCustomer(walk));
   const waiting = { token: answer.confirmation.token, key: sending.key, action, level: action.minStrategyLevel, chosenBy: BY_RULES };
   // The very question the customer has just answered. They are not asked it twice.
-  if (stage.yes === sending.digest && answer.confirmation.summary.props['prompt'] === undefined) return outcomeOf(walk, await answerForRun(caller as TurnContext, waiting, true));
+  if (stage.yes === sending.digest && answer.confirmation.summary.props['prompt'] === undefined) {
+    // The question was no write. The yes to it may be one, whatever is heard of it.
+    walk.wrote = true;
+    return outcomeOf(walk, await answerForRun(caller as TurnContext, waiting, true));
+  }
   walk.asks = { confirmation: answer.confirmation, key: sending.key, receiptId: answer.receiptId };
   return { to: 'wait', wait: { for: 'customer', what: 'presence', until: walk.patience } };
 }

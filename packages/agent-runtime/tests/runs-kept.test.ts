@@ -135,6 +135,8 @@ test('a turn that fails says that the outcome is not known only when a write or 
   for (const text of await said([], 'refund please')) assert.match(text, /Nothing was changed/);
   for (const text of await said(['refund please'], 'ab-1001')) assert.match(text, /Nothing was changed/, 'only the question for a yes');
   assert.match((await said(['refund please', 'ab-1001'], 'yes'))[1] ?? '', /not known whether everything was carried out/);
+  // The gateway asks about it too, and is given the yes the customer has just said.
+  assert.match((await said(['refund please', 'ab-1001'], 'yes', { asks: ['orders.pause'] }))[1] ?? '', /not known whether everything was carried out/);
 });
 
 test('a question of the gateway is no write, and neither is a run that could not be written before anything was sent', async () => {

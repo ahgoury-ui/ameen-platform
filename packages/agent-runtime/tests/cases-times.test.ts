@@ -120,6 +120,38 @@ test('the text goes after its time, sooner for somebody who has not signed in, a
   assert.equal((await desk.list(SHOP, { ...SARA, state: 'closed' })).items.length, 2);
 });
 
+test('text that was not taken out, because the store failed or the process stopped after the case said so, is taken out by the next look', async () => {
+  for (const how of ['fails', 'stops'] as const) {
+    const h = await waiting();
+    await h.runtime.desk.take(SHOP, h.id, SARA);
+    await h.runtime.desk.end(SHOP, h.id, { ...SARA, as: 'solved', note: 'Told the driver.' });
+    const { events } = h.storage;
+    const trim = events.trim.bind(events);
+    let missed = 0;
+    let stopped = (): void => undefined;
+    const reached = new Promise<void>((resolve) => { stopped = resolve; });
+    events.trim = async (...args) => {
+      if ((missed += 1) > 1) return trim(...args);
+      stopped();
+      return how === 'fails' ? Promise.reject(new Error('the store stopped')) : new Promise<never>(() => undefined);
+    };
+    await Promise.race([pass(h, 90 * DAY + MINUTE).catch(() => undefined), reached]);
+    await reached;
+    await new Promise((resolve) => setImmediate(resolve));
+    const kept = async (): Promise<string> => JSON.stringify(await events.read(SHOP, `runtime.case.${h.id}`));
+    assert.match(await kept(), /leave it at the door/, how);
+    assert.equal((await h.runtime.desk.get(SHOP, h.id, SARA)).textRemoved, true);
+    // The job is there until it is done, and whoever takes it up next finishes it.
+    assert.ok(h.storage.caseJobs.length > 0, how);
+    await pass(h, 2 * MINUTE);
+    assert.doesNotMatch(await kept(), /leave it at the door|Told the driver/, how);
+    assert.equal((await h.only()).end, 'solved');
+    const count = missed;
+    await h.runtime.desk.look(SHOP, { caseId: h.id });
+    assert.equal(missed, count, 'and what is gone is not taken out again');
+  }
+});
+
 test('the act of a person and the job at the same moment: one is first, and the other finds it done', async () => {
   const h = await waiting();
   await h.runtime.desk.take(SHOP, h.id, SARA);

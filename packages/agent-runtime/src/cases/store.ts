@@ -284,17 +284,23 @@ export class CaseStore {
   /**
    * What a job makes sure of, whoever stopped before: the document says what the stream says, the
    * pointer names an open case, and a case that lost its place to another, or whose person was
-   * erased, is taken back. Answers with the case, when it is still there.
+   * erased, is taken back. Of a case whose text was to go, what is still there of it goes. Answers
+   * with the case, when it is still there.
    */
   async settle(scope: TenantScope, id: string): Promise<CaseState | undefined> {
-    const state = await this.read(scope, id);
+    const { events } = await this.#events(scope, id);
+    const state = foldCase(events);
     if (!state) {
       await this.#deps.documents.delete(scope, CASES, id);
       return undefined;
     }
     const { opening } = state;
-    if (state.phase === 'closed') await this.#pointAway(scope, state);
-    else {
+    if (state.phase === 'closed') {
+      const from = events.findLastIndex(({ type }) => type === 'emptied');
+      if (from > 0) await this.#deps.events.trim(scope, caseStream(id), events[from]?.sequence ?? 0);
+      await this.#pointAway(scope, state);
+      if (from >= 0) await this.told(scope, state);
+    } else {
       const { value, version } = await this.pointer(scope, opening.key);
       if (value.open !== id) {
         const other = value.open === undefined ? undefined : await this.read(scope, value.open);
@@ -358,11 +364,9 @@ export class CaseStore {
     return erased;
   }
 
-  /** Takes the text out of a case that ended long enough ago. What a list shows of it stays. */
+  /** Takes the text out of a case that ended long enough ago. What a list shows of it stays. That it is to go is written first; whoever looks at the case from then on sees to it. */
   async empty(scope: TenantScope, state: CaseState): Promise<void> {
-    const end = await this.#write(scope, state.id, [{ type: 'emptied', data: { row: JSON.parse(JSON.stringify(rowOf(state))) as JsonObject } }], state.sequence);
-    await this.#deps.events.trim(scope, caseStream(state.id), end);
-    await this.told(scope, state);
+    await this.#write(scope, state.id, [{ type: 'emptied', data: { row: JSON.parse(JSON.stringify(rowOf(state))) as JsonObject } }], state.sequence);
     await this.settle(scope, state.id);
   }
 

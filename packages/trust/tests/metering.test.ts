@@ -87,6 +87,8 @@ test('a turn that a stopped server left is free, whatever was or is still writte
   records.left('t2');
   records.turn('t2', { opens: true });
   records.turn('t3', { opens: true });
+  // The server stopped before it could say that it took the turn up; the end of the turn says so.
+  records.turn('t4', { resumed: 1, opens: true });
   assert.deepEqual(january(records), { ...NO_FIGURES, conversations: 1, turns: 1, messages: { web: 1 }, takenOff: 1 });
 });
 

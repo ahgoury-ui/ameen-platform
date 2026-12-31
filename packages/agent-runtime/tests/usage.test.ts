@@ -83,6 +83,14 @@ test('a value that was asked for, and "cancel", are no new requests', async () =
   assert.equal(over.asked.length, asked);
 });
 
+test('it is asked once in a message: a question that was given up for a new request is not lost to a "no" that comes a moment later', async () => {
+  let asked = 0;
+  const h = harness({ runtime: { allowance: async () => ((asked += 1) <= 2 ? undefined : { measure: 'turns' }) } });
+  await h.tell(NOTE);
+  const { response } = await h.tell(ORDER);
+  assert.deepEqual([asked, /cannot take new requests/.test(response.text)], [2, false], response.text);
+});
+
 test('when nobody can say whether it is used up, the turn goes on', async () => {
   const h = harness({ runtime: { allowance: async () => { throw new Error('the store is away'); } } });
   assert.equal((await h.tell(ORDER)).response.status, 'answered');

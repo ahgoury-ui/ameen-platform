@@ -148,6 +148,7 @@ test('a ledger that lost its end and grew again is counted as it is, and what is
   for (const id of ['f-1', 'f-2', 'f-3']) await at.turn(id);
   await at.server().usage.tend();
   // As many records again as were lost: by its length nobody could tell.
+  const { sequence = 0 } = before[0] ?? {};
   await at.loses(4, async () => {
     await at.turn('g-1');
     await at.entry('something.else', {});
@@ -159,4 +160,11 @@ test('a ledger that lost its end and grew again is counted as it is, and what is
   await at.server().usage.tend();
   assert.deepEqual((await closedOf(at)).slice(1), before);
   assert.equal((await at.recount()).ok, true, 'what is stated is what the ledger holds');
+  // The statement itself is lost, and a turn before it: the month is stated again, and what was closed and charged stays.
+  await at.loses((await at.records()).length - sequence + 3, async () => undefined);
+  await at.server().usage.tend();
+  const again = (await at.recount()).periods.find(({ period }) => period === '2027-01');
+  assert.ok(again && again.figures.turns < 3);
+  assert.deepEqual((await closedOf(at)).at(-1), before[0]);
+  assert.equal((await at.invoices()).filter(({ invoice }) => invoice.period === '2027-01').length, 1);
 });

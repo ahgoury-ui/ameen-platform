@@ -39,7 +39,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
-| WP17 | Rules, workflows, human handoff | Opus | Fable | part A (rules editor, effect of a change) on `wp-17a-rules`, first review done, two blocking defects being fixed; parts B (workflows) and C (handoff) not started | |
+| WP17 | Rules, workflows, human handoff | Opus | Fable | part A (rules editor, effect of a change) done 2026-12-31; part B (workflows) designed on `wp-17b-workflows` (decision 0122), being built; part C (handoff) not started | |
 | WP18 | WhatsApp and voice | Opus | Fable | not started | |
 | WP19 | Product surface | Opus | Fable | not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
@@ -85,6 +85,17 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP17, part A — the rules editor and the effect of a change — done 2026-12-31
+
+- **Built:** rules written in rows in the console, in English and Arabic, with the JSON beside them; before a rule change is approved, a second person sees what it would have done to the requests of the last 30 days: how many would be answered differently, by which rule, and for how many this is not known. Without that effect an approval is refused, unless there were no requests to try it on, and then the ledger says so.
+- **Decision:** 0121 (what is kept of a decision, for 90 days at most, and what is not).
+- **Review:** Fable, three rounds. Round 1: 2 blocking ("the same" said wrongly where the history was cut; the editor dropped empty texts of a list), 6 small. Round 2: none blocking, but the whole suite then found one: a tenant with a long ledger and no request could not approve, because the approval used the short look of the view. Round 3: "fit to merge", 2 small ones, both fixed in `f64df73` and confirmed.
+- **Checks:** GitHub 9 of 9 jobs on `f64df73` (run 52869290278; 4,708 tests passed, 1 skipped, 137 store mutants, none survived). Local verify on `4f24346`, the commit before the last two small fixes: exit 0 (4,312 passed, 19 skipped, 46 of 46 browser tests); chart, clouds and PostgreSQL ran on GitHub only.
+- **A flaw in a test kit, fixed here:** the test of an erasure at any moment of a turn could wait for itself, when it held a call made inside of the ledger's lock. The reviewer confirmed that the product has no such deadlock.
+- **Known limits:** places for making an effect are counted for each node; the first amount of an action is kept even where it is an income; a tenant with more than 40,000 records in 90 days and no request has to make an empty effect before an approval; rules about texts, and history from before this part, cannot be tried; messages of the rule checker are English only; the console bundle is 523 KB, above the advised 500 KB.
+- **Not tried:** the Arabic before a native speaker; archive and restore of `policy.facts`.
+- **Slow on the build laptop:** on its slow disk one SQLite test of an erasure can reach its limit of 10 minutes. It passes alone and on GitHub; the limit was not raised.
 
 ### WP16, follow-up — large results — done 2026-12-31
 

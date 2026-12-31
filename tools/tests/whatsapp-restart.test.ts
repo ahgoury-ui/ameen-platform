@@ -96,14 +96,15 @@ test('two servers get the same notices at the same time: one answer each, in the
   const phones = [1, 2, 3].map((n) => simulator.phone(`97150000000${n}`));
   for (let round = 1; round <= 3; round += 1) {
     const at = Date.now();
-    await Promise.all(phones.flatMap((phone) => [1, 2, 3].map(() => phone.say('hello', { id: `wamid.${phone.number}.${round}`, at }))));
-    await met(`round ${round}`, () => phones.every(({ received }) => received.length >= round));
+    // Two messages of one person at once, each brought three times: whichever server has the one must not touch the other.
+    await Promise.all(phones.flatMap((phone) => ['a', 'b'].flatMap((which) => [1, 2, 3].map(() => phone.say('hello', { id: `wamid.${phone.number}.${round}${which}`, at })))));
+    await met(`round ${round}`, () => phones.every(({ received }) => received.length >= 2 * round));
   }
   await pause(3000);
-  assert.deepEqual(phones.map(({ received }) => received.length), [3, 3, 3]);
+  assert.deepEqual(phones.map(({ received }) => received.length), [6, 6, 6]);
   await Promise.all(nodes.map((node) => node.stop()));
   const server = await last();
-  assert.equal(await server.turns(), 9);
+  assert.equal(await server.turns(), 18);
   assert.deepEqual(await server.notSent(), [], 'no server took what the other was sending for lost');
 });
 

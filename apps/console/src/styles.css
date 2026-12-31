@@ -141,3 +141,14 @@ mark { background: var(--warn-page); color: var(--warn); border-block-end: 2px s
 .rule > summary .line { color: var(--soft); overflow-wrap: anywhere; } .rule .row-actions { margin-block: .5rem 1rem; }
 .effect .table { margin-block: 1rem; }
 .rules-json textarea { font-family: ui-monospace, Consolas, monospace; font-size: .875rem; min-height: 24rem; }
+/* One request of a customer: what was said, one side against the other, and nothing told by colour alone. */
+.case h2:focus { outline: none; }
+.case h4 { margin: .5rem 0 .25rem; font-size: 1rem; }
+.case-talk { list-style: none; margin: .5rem 0 1rem; padding: .75rem; max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--page); }
+.case-talk li { width: fit-content; max-width: min(48rem, 90%); margin-block-end: .75rem; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
+.case-talk .mine { margin-inline-start: auto; border-color: var(--accent); } .case-talk .machine { margin-inline-start: auto; border-style: dashed; }
+.case-talk h4 { margin: 0; } .case-talk time { font-weight: 400; } .case-talk p { margin: 0; white-space: pre-line; } .case-talk .aside { color: var(--soft); font-size: .875rem; }
+.machine-words { border: 1px dashed var(--edge); border-radius: var(--radius); padding: .5rem .75rem; margin-block-start: .75rem; }
+.offers { list-style: none; padding: 0; margin: 0; } .offers li { border-block-start: 1px solid var(--line); padding-block: .5rem; } .offers p { margin: 0 0 .25rem; white-space: pre-line; overflow-wrap: anywhere; }
+.case-acts { border-block-start: 1px solid var(--line); padding-block-start: 1rem; }
+.state-waiting, .state-taken { color: var(--warn); background: var(--warn-page); border-color: var(--warn); } .state-solved { color: var(--good); background: var(--good-page); border-color: var(--good); }

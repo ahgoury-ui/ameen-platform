@@ -1,5 +1,6 @@
 /** Every text of the console. The other languages have the same names, which the compiler checks. */
 import { enActions } from './en-actions.js';
+import { enCases } from './en-cases.js';
 import { enConnect } from './en-connect.js';
 import { enEvidence } from './en-evidence.js';
 import { enExport } from './en-export.js';
@@ -11,7 +12,7 @@ import { enSummary } from './en-summary.js';
 import { enWorkflows } from './en-workflows.js';
 
 export const en = {
-  ...enActions, ...enConnect, ...enEvidence, ...enExport, ...enFigures, ...enKnowledge, ...enModels, ...enRules, ...enSummary, ...enWorkflows,
+  ...enActions, ...enCases, ...enConnect, ...enEvidence, ...enExport, ...enFigures, ...enKnowledge, ...enModels, ...enRules, ...enSummary, ...enWorkflows,
   'u.comma': ', ', 'u.console': 'Console', 'u.skip': 'Skip to the content', 'u.menu': 'Sections', 'u.signedInAs': 'Signed in as', 'u.signOut': 'Sign out', 'u.language': 'Language',
   'u.signIn': 'Sign in', 'u.signInWith': 'Sign in with', 'u.signInIntro': 'You are sent to the sign-in of your organisation and come back here.', 'u.signInFailed': 'The sign-in did not come to its end. Try again; if it happens again, ask whoever manages sign-in here.', 'u.signInStale': 'That sign-in page had already been used, for instance after going back in the browser, so nothing was done with it. Nobody is signed in here now. Start the sign-in again from this page.', 'u.noSignIn': 'No sign-in for staff has been set up at this address.', 'u.ended': 'Your sign-in has ended. Sign in again to go on.',
   'u.ofPlatform': 'Operator of the platform', 'u.readOnly': 'Read only', 'u.readOnlyNote': 'You can look at everything shown here and change nothing. What names a customer is masked.', 'u.nothingForYou': 'There is nothing here for your role. Ask whoever gives roles in your organisation.',

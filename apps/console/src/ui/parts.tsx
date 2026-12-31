@@ -21,6 +21,8 @@ export function Value({ row, column, whole = false }: { readonly row: Row; reado
   const text = shown(raw, column.show ?? 'text', locale, texts);
   if (text === undefined) return <span className="none"><span aria-hidden="true">–</span><span className="unseen">{texts['u.none']}</span></span>;
   const english = column.show === 'english';
+  // Words for a reader are no less words for being many.
+  if (whole && column.show === 'title') return <bdi>{text}</bdi>;
   if (text.length > LONG && raw !== undefined) return <details open={whole}><summary {...(english ? ENGLISH : { dir: 'auto' })}>{isCode(raw, column.show ?? 'text') ? <code dir="ltr">{text.slice(0, LONG)}…</code> : `${text.slice(0, LONG)}…`}</summary><Code value={raw} label={texts[column.label]} english={english} /></details>;
   if (english) return <English>{text}</English>;
   if (column.show === 'code') return <code dir="ltr">{text}</code>;

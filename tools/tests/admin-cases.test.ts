@@ -115,7 +115,7 @@ test('a person takes a request, talks with the customer and gives it back, and w
 
   await t.test('one person has it; the assistant is silent and the two talk', async () => {
     await ok('demo-desk', `${at}/take`, {});
-    await refused(409, 'demo-desk-2', `${at}/take`, {});
+    assert.match(await refused(409, 'demo-desk-2', `${at}/take`, {}), /"reason":"case_taken"/, 'the page has words of its own for it');
     const mine = await ok('demo-desk', at);
     assert.equal(mine.yours, true);
     assert.ok(mine.summary.done.some(({ action }: any) => action === 'orders.cancel_order'), JSON.stringify(mine.summary));

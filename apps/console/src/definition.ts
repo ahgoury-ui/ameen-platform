@@ -32,6 +32,12 @@ export interface Field {
   readonly from?: string;
   /** For a flag that starts from a state: the state in which it is set. */
   readonly is?: string;
+  /** For a choice among things that were read first, by the path to the list of them: each has a `name`, and a `title` in words. */
+  readonly among?: string;
+  /** The words of the choices, for whatever has some of its own. */
+  readonly words?: Readonly<Record<string, string>>;
+  /** What it means to choose nothing. */
+  readonly none?: TextKey;
 }
 
 /** How a value is shown. */
@@ -64,10 +70,12 @@ export interface Action extends Read {
   readonly when?: (row: Row) => boolean;
   /** Asked for before the block was read as well: until then nobody knows better. */
   readonly early?: true;
+  /** Asked for only inside the view of one row, which opens in place of the lists. */
+  readonly inside?: true;
   /** Takes something away or cannot be taken back. */
   readonly grave?: true;
   /** What becomes of the answer. By default only that it was done. */
-  readonly answer?: 'show' | 'secret' | 'file' | 'passages' | 'original' | 'clauses' /** A file that is made while it is sent. */ | 'download';
+  readonly answer?: 'show' | 'secret' | 'file' | 'passages' | 'original' | 'clauses' /** The row opens in a view of its own, in place of the lists. */ | 'case' /** A file that is made while it is sent. */ | 'download';
 }
 
 interface Base {
@@ -85,6 +93,8 @@ export interface ListBlock extends Base {
   readonly items?: string;
   readonly columns: readonly Column[];
   readonly rowActions?: readonly Action[];
+  /** Looked at again by itself, so that whoever waits here sees that something came. */
+  readonly news?: true;
   /** The member of the answer that is given back to see further. */
   readonly next?: { readonly from: string; readonly as: string };
 }

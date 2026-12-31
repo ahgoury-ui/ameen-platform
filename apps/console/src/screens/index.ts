@@ -1,5 +1,6 @@
 import type { Screen } from '../definition.js';
 import { accessScreens } from './access.js';
+import { caseScreens } from './cases.js';
 import { connectScreens } from './connect.js';
 import { contentScreens } from './content.js';
 import { evidenceScreens } from './evidence.js';
@@ -10,4 +11,4 @@ import { serveScreens } from './serve.js';
 import { watchScreens } from './watch.js';
 import { workflowScreens } from './workflows.js';
 
-export const SCREENS: readonly Screen[] = Object.freeze([...watchScreens, ...evidenceScreens, ...figureScreens, ...serveScreens, ...workflowScreens, ...connectScreens, ...contentScreens, ...knowledgeScreens, ...accessScreens, ...platformScreens]);
+export const SCREENS: readonly Screen[] = Object.freeze([...watchScreens, ...evidenceScreens, ...figureScreens, ...serveScreens, ...caseScreens, ...workflowScreens, ...connectScreens, ...contentScreens, ...knowledgeScreens, ...accessScreens, ...platformScreens]);

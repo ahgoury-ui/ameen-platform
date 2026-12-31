@@ -60,8 +60,8 @@ function Input({ field, typed, onType, onTrouble, common }: Omit<FieldInputProps
     case 'choice':
       return (
         <select {...common} value={typed} onChange={(event) => onType(event.target.value)}>
-          <option value="">{field.optional ? texts['u.all'] : texts['u.choose']}</option>
-          {(field.choices ?? []).map((choice) => <option key={choice} value={choice}>{stateOf(texts, choice)}</option>)}
+          <option value="">{texts[field.none ?? (field.optional ? 'u.all' : 'u.choose')]}</option>
+          {(field.choices ?? []).map((choice) => <option key={choice} value={choice}>{field.words?.[choice] ?? stateOf(texts, choice)}</option>)}
         </select>
       );
     case 'json':

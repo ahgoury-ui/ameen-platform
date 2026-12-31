@@ -16,6 +16,9 @@ import { say } from './messages.js';
 import { Ends, sessionOf, type Work } from './outcome.js';
 import { createPeople, type People } from './people.js';
 import { closed } from './question.js';
+import { casesTarget, withCases } from './cases/personal.js';
+import { createHandoff, type Handoff } from './cases/settings.js';
+import { CaseStore } from './cases/store.js';
 import { withRuns, workflowsTarget } from './runs/personal.js';
 import { RunStore } from './runs/store.js';
 import { Workflows, type WorkflowRuns } from './runs/workflows.js';
@@ -44,6 +47,8 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage>;
   /** The runs of the tenant's workflows. */
   readonly runs: WorkflowRuns;
+  /** The queues in which people answer customers. None is named until two people agreed to it. */
+  readonly handoff: Handoff;
   /** What the runtime keeps about people, for the requests register, the retention schedule and the search of the ledger. */
   readonly personal: { readonly source: DataSubjectSource; readonly targets: readonly RetentionTarget[]; turnsOf(scope: TenantScope, subjectId: string): Promise<readonly string[]> };
 }
@@ -78,6 +83,7 @@ class Engine implements AgentRuntime {
   readonly #crypto: CryptoRegistry;
   readonly #people: People;
   readonly runs: Workflows;
+  readonly handoff: Handoff;
   readonly personal: AgentRuntime['personal'];
 
   constructor(options: RuntimeOptions) {
@@ -98,7 +104,9 @@ class Engine implements AgentRuntime {
     const runs = new RunStore({ documents, jobs, kv, crypto: this.#crypto, now: this.#now, holder: this.#holder, leaseMs: this.#limits.leaseMs, ...erasures });
     this.#people = createPeople({ kv, events, crypto: this.#crypto, sessionMs: this.#limits.sessionMs, ...erasures });
     this.runs = new Workflows({ options, limits: this.#limits, runs, switches: this.switches, crypto: this.#crypto, now: this.#now, wait: this.#wait, tenantOf: (scope) => this.#tenantOf(scope) });
-    this.personal = Object.freeze({ source: withRuns(this.#people.source, runs), targets: [transcriptsTarget({ kv, events, holdings, people: this.#people }), workflowsTarget(runs)], turnsOf: this.#people.turnsOf });
+    this.handoff = createHandoff({ kv, ledger: options.ledger, now: this.#now });
+    const cases = new CaseStore({ kv, events, documents, jobs, crypto: this.#crypto, now: this.#now, ...erasures });
+    this.personal = Object.freeze({ source: withCases(withRuns(this.#people.source, runs), cases), targets: [transcriptsTarget({ kv, events, holdings, people: this.#people }), workflowsTarget(runs), casesTarget(cases)], turnsOf: this.#people.turnsOf });
     this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches, runs });
   }
 

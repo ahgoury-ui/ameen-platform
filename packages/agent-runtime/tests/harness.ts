@@ -14,7 +14,9 @@ type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs' | 'documents'>;
 
 /** How the store fails at the write `failAt`: from then on, at that write only, by never answering it (the node that waits for it is gone), or by reporting an error for a write that took effect. */
 export type FailHow = 'down' | 'once' | 'hang' | 'after';
-type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; /** Jobs of the queue of runs, with their times. */ readonly looks: { runId: string; at: number }[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string; written(): string };
+/** A job of the queue of cases, as it waits. */
+export interface CaseJob { readonly payload: JsonObject; readonly at: number; readonly key?: string }
+type Failing = { readonly caseJobs: CaseJob[]; /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; /** Jobs of the queue of runs, with their times. */ readonly looks: { runId: string; at: number }[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string; written(): string };
 
 /** A store in memory, with the conditions of the real one: versions, expiry, expected sequences. Tenants share nothing. */
 export function memoryStorage(now: () => number): Storage & Failing {
@@ -22,13 +24,15 @@ export function memoryStorage(now: () => number): Storage & Failing {
   const streams = new Map<string, StoredEvent[]>();
   const documents = new Map<string, { id: string; value: JsonObject; version: number }>();
   const everWritten: string[] = [];
+  /** The last place that was ever given in a stream: trimming never lowers it. */
+  const ends = new Map<string, number>();
   const conflict = (): never => { throw new PlatformError(ErrorCodes.CONFLICT); };
   const self = {
     /** Everything the store holds, of every tenant: every value and every event, as text. */
     dump: (): string => JSON.stringify([[...kv], [...streams], ...(documents.size > 0 ? [[...documents]] : [])]),
     /** Everything that was ever given to the store to keep, also what was replaced, deleted or trimmed since: every value and every event, as text. */
     written: (): string => everWritten.join('\n'),
-    countNotes: false, jobsQueued: [] as JsonObject[], looks: [] as { runId: string; at: number }[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
+    countNotes: false, jobsQueued: [] as JsonObject[], looks: [] as { runId: string; at: number }[], caseJobs: [] as CaseJob[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
     kv: {
       async get(scope: { tenantId: string }, namespace: string, key: string) {
         const entry = kv.get(`${scope.tenantId}/${namespace}/${key}`);
@@ -65,10 +69,11 @@ export function memoryStorage(now: () => number): Storage & Failing {
         await write();
         const name = `${scope.tenantId}/${stream}`;
         const list = streams.get(name) ?? [];
-        const last = list.at(-1)?.sequence ?? 0;
+        const last = ends.get(name) ?? 0;
         if (options.expectedSequence !== undefined && options.expectedSequence !== last) conflict();
         events.forEach((event, index) => list.push({ ...structuredClone(event), stream, sequence: last + index + 1, recordedAt: new Date(now()).toISOString() }));
         streams.set(name, list);
+        ends.set(name, last + events.length);
         late();
         return last + events.length;
       },
@@ -77,7 +82,8 @@ export function memoryStorage(now: () => number): Storage & Failing {
       },
       async bounds(scope: { tenantId: string }, stream: string) {
         const list = streams.get(`${scope.tenantId}/${stream}`) ?? [];
-        return { last: list.at(-1)?.sequence ?? 0, firstRetained: list[0]?.sequence ?? 1 };
+        const last = ends.get(`${scope.tenantId}/${stream}`) ?? 0;
+        return { last, firstRetained: list[0]?.sequence ?? last + 1 };
       },
       async trim(scope: { tenantId: string }, stream: string, before: number) {
         const name = `${scope.tenantId}/${stream}`;
@@ -116,8 +122,13 @@ export function memoryStorage(now: () => number): Storage & Failing {
       },
     },
     jobs: {
-      async enqueue(_scope: unknown, job: { queue: string; payload: JsonObject; runAt?: string }) {
+      async enqueue(_scope: unknown, job: { queue: string; payload: JsonObject; runAt?: string; dedupeKey?: string }) {
         await write();
+        if (job.queue === 'runtime.cases') {
+          // One with the same key is not added while the first waits, as in the real store.
+          if (job.dedupeKey === undefined || !self.caseJobs.some(({ key }) => key === job.dedupeKey)) self.caseJobs.push({ payload: job.payload, at: Date.parse(job.runAt ?? ''), ...(job.dedupeKey === undefined ? {} : { key: job.dedupeKey }) });
+          return 'job';
+        }
         if (job.queue === 'runtime.runs') return void self.looks.push({ runId: String(job.payload['runId']), at: Date.parse(job.runAt ?? '') });
         self.jobsQueued.push(job.payload);
         return `job-${self.jobsQueued.length}`;

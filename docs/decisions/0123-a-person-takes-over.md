@@ -8,7 +8,7 @@ Date: 2026-12-31. Work package: WP17, part C. Written before the code; what the 
 
 ## Off until the tenant names its queues
 
-The settings (`runtime.handoff`) name up to 20 queues: name, title in the tenant's languages, and, where wanted, opening hours by weekday in the tenant's time zone. One of them is the default. They take effect by one person with `tenant.manage`, over the version that was seen, like the settings of a channel ([0061](0061-which-changes-need-a-second-person.md)), and are on the ledger.
+The settings (`runtime.handoff`) name up to 20 queues: name, title in the tenant's languages, and, where wanted, opening hours by weekday in the tenant's time zone. One of them is the default. They take effect by a change that a second person approves ([0061](0061-which-changes-need-a-second-person.md)), because the first queue begins the keeping of what customers write. The change says so in plain words, in English and Arabic: which text is kept, and for how long. The words are part of what is approved, so a change without them, or with others, is refused. `tenant.manage` asks, `privacy.manage` approves, and it is applied only over the version that was seen. *One person, as for the settings of a channel*, was refused: nobody should find out later that conversations are being kept.
 
 - **Without queues nothing is kept and nobody is told**, and the answer then says so. "This was passed to a member of staff" was not true. It becomes: a member of staff has to decide this, nothing was carried out, nobody was told by this message, please get in touch. A workflow keeps the words of its pack for the step, and the same sentence follows them.
 - **A queue is a name.** Packs, rules and workflows name one. A name the tenant does not serve, and no name at all, go to the default queue, and the case holds the name that was asked for. A case is never lost over a name.
@@ -38,6 +38,8 @@ The settings (`runtime.handoff`) name up to 20 queues: name, title in the tenant
 
 ## The way of a case
 
+The times of a case are fixed when it is opened: a change of the settings moves no case that is open.
+
 | From | By | To |
 | --- | --- | --- |
 | `waiting` | a member of staff takes it | `taken` |
@@ -47,6 +49,7 @@ The settings (`runtime.handoff`) name up to 20 queues: name, title in the tenant
 | `waiting`, `taken` | the customer leaves it | `closed` (`left`) |
 | `waiting` | nobody took it in time | `closed` (`nobody`) |
 | `taken` | the customer did not answer for 24 hours | `closed` (`silent`) |
+| `waiting`, `taken` | it has been open for 30 days | `closed` (`too_long`) |
 
 - **When the person goes away.** Only what they do for the case counts as being there: a message, a note, or pressing that they are still on it. An open page does not. After the time the job puts the case back, whether they signed off, lost their role or lost their connection. If they answer at that very moment, one of the two events is first, and the other is refused. Nobody can take a case out of somebody's hands before that; 15 minutes is the price.
 - "Answered" is no state. Who spoke last is on the case, and lists show it.

@@ -2,7 +2,7 @@
 export const enChannels = {
   's.whatsapp': 'WhatsApp', 'i.whatsapp': 'Customers write from WhatsApp and are answered by the same assistant, under the same rules. It is off until two people have decided it.',
   's.whatsappChannel': 'Channel', 'h.whatsappChannel': 'The provider of WhatsApp brings what customers write to the address below, and signs it.',
-  's.whatsappNumber': 'Whose number is it?', 'h.whatsappNumber': 'For a data request of somebody who wrote from WhatsApp. Give their number and use the answer as the customer of the request. It is the same for a number from which nobody ever wrote. Looking it up is recorded.',
+  's.whatsappNumber': 'Whose number is it?', 'h.whatsappNumber': 'For a data request of somebody who wrote from WhatsApp. Give their number and use the answer as the customer of the request. There is an answer also for a number from which nobody ever wrote. Looking it up is recorded.',
   'a.setWhatsapp': 'Ask for the channel', 'h.setWhatsapp': 'A second person decides, who is responsible for privacy, and approves the words below. Only the places of secrets go in here, never a secret.',
   'a.whatsappOff': 'Turn it off now', 'h.whatsappOff': 'At once, without a second person. Nothing more is taken from WhatsApp or sent to it, and what was not answered yet stays unanswered. To turn it on again takes two people.',
   'l.isOn': 'Turned on', 'l.numberId': 'Id of the number', 'h.numberId': 'The id the provider gives the business number. It is not the number itself.',

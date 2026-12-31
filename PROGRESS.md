@@ -40,7 +40,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
 | WP17 | Rules, workflows, human handoff | Opus | Fable | done 2026-12-31: part A (rules editor, effect of a change), part B (workflows), part C (handoff) | |
-| WP18 | WhatsApp and voice | Opus | Fable | part A (WhatsApp) being built on `wp-18a-whatsapp`; part B (voice) not started | |
+| WP18 | WhatsApp and voice | Opus | Fable | part A (WhatsApp) done 2026-12-31; part B: voice in the browser reviewed on `wp-18b-voice`, telephony being built on `wp-18c-telephony` | |
 | WP19 | Product surface | Opus | Fable | not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
 
@@ -81,10 +81,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 13. **Before a customer's data is stored:** make the wrapping key and keep a copy of it, and the newest copy only of the key directory where one is used, somewhere else than the machine, the database and its backups (`docs/guides/keys.md`). Without them nobody can read the data again, and no backup of the platform holds them. Choose where the keys of the tenants are kept: with keys in the database, an erased tenant stays readable from an old backup to whoever has the wrapping key.
 14. **Signing and the edge (WP16 part B).** For each deployed edge run `node tools/check-edge.mjs <host>`. Read the AWS plan before applying it: the policy of the load balancer changes. Decide on Azure Front Door and on the OpenShift version and router (the guide says what each offers). Before a change of signing keys begins, restart all nodes with the new file and give everybody who verifies exports the public keys with their times. A real signing service needs an adapter: name the service when it is chosen.
 15. **Before a pilot with a real customer (WP16 part C):** an outside penetration test (`docs/guides/penetration-test.md`); a native speaker reads the Arabic attacks and the nine honest sentences that are refused (`docs/guides/security.md`); compare the ids of the OWASP list in `security/threat-model.json` with the official page.
+16. **Before customers write by WhatsApp (WP18 part A)** (`docs/guides/whatsapp.md`, "What you need later"): a WhatsApp Business account at the provider in the business's name with its checks passed, an app, a telephone number that no WhatsApp app uses, and three secrets, put where the secrets of the tenant lie and never into a chat. Then one conversation from a real telephone: nothing has been tried against the real provider. Look at the provider's prices and terms, and let whoever is responsible for privacy agree: messages pass through the provider's cloud and can be read there.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP18, part A — WhatsApp — done 2026-12-31
+
+- **Built:** a WhatsApp channel over the provider's public form, without a vendor's library: signed notices kept as one message each, one governed turn by a job, texts, buttons and lists within the provider's limits, sending once or "not known". A number is no sign-in: a link of the tenant's own identity provider, bound to the conversation, with digits typed back, holds for an hour. Consent, confirmation, workflows and people who take over work on it. Off by default; two people turn it on, one turns it off. Console and admin API in English and Arabic. `npm run start:whatsapp` shows it with a telephone on a page, without an account.
+- **Acceptance:** the same scenario on the web and on the WhatsApp simulator (`tools/tests/channel-scenario.test.ts`); a high-risk action needs a tap on that question's button or a clear typed yes. The simulated call is part B.
+- **Decisions:** 0124.
+- **Review:** Fable, two rounds. Round 1: 6, two blocking (after a stop at the wrong moment a customer who had confirmed read "nothing was done"; a sign-in left id and name where an erasure did not find them after 49 hours). Round 2 on `0002722`: "fit to merge".
+- **Checks:** GitHub 9 of 9 on `0002722` (run 53018639061: 5,132 pass, 0 fail, 1 skipped, PostgreSQL included). Local full verify on `0002722`: exit 0 (4,734 pass, 0 fail, 20 skipped; 60 of 60 browser tests; chart and clouds only on GitHub).
+- **Known limits:** one number for a tenant, no templates, no pictures or voice messages; outside the provider's 24 hours nothing is sent, and staff see that; actions that need the customer's own token are refused on this channel; an answer that waited for a new sign-in is kept 26 hours at most and is not in the copy a person is given; messages that wait for a consent nobody gives go after 26 hours without a record; an address over the limit still costs one read of the store at a tenant whose channel is off.
+- **Not tried:** the real provider (owner action 16), its version v27.0 (v26.0 is used), the Arabic before a native speaker.
 
 ### WP17, part C — a person takes over — done 2026-12-31
 

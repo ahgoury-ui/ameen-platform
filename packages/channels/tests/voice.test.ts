@@ -1,0 +1,91 @@
+/** The spoken form of an answer, held against what is written, and the few words by which somebody asks for more of it. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { TurnResponse } from '@ameen/kernel';
+import { MOST_AT_ONCE, allVoiceWords, figuresOf, saysGoOn, spokenLine, spokenOf } from '../src/index.js';
+
+const answer = (text: string, more: Partial<TurnResponse> = {}): TurnResponse => ({
+  tenantId: 'demo-bank', sessionId: 's', turnId: 't', status: 'answered', locale: 'en', text, ui: [], citations: [], receiptIds: [], strategyLevel: 'L1',
+  timings: { startedAt: '', finishedAt: '', durationMs: 0 }, ...more,
+} as TurnResponse);
+
+test('what stands around a figure changes, and the figure does not', () => {
+  const rows: readonly (readonly [string, string, string])[] = [
+    ['Total: SAR 1,250.00', 'en', 'Total: 1250 Saudi riyals.'],
+    ['Total: 1,250.50 AED', 'en', 'Total: 1250.50 UAE dirhams.'],
+    ['Balance: SAR -20.00', 'en', 'Balance: -20 Saudi riyals.'],
+    ['المبلغ: SAR 1,250.00', 'ar', 'المبلغ: 1250 ريال سعودي.'],
+    ['Expected: 2026-12-28', 'en', 'Expected: 28 December 2026.'],
+    ['موعد: 2026-01-05', 'ar', 'موعد: 5 يناير 2026.'],
+    ['At: 2026-12-28T14:30:00.000Z', 'en', 'At: 28 December 2026, 14:30 UTC.'],
+    ['At: 2026-12-28T14:30:15+04:00', 'en', 'At: 28 December 2026, 14:30:15 UTC +04:00.'],
+    ['Card number: ****4321', 'en', 'Card number: ending in 4 3 2 1.'],
+    ['Card: **** **** **** 0021', 'en', 'Card: ending in 0 0 2 1.'],
+    ['البطاقة: ****4321', 'ar', 'البطاقة: ينتهي بـ 4 3 2 1.'],
+    ['Order: DS-20417', 'en', 'Order: D S, 2 0 4 1 7.'],
+    ['- id ab-1001, state shipped', 'en', 'id A B, 1 0 0 1, state shipped.'],
+    ['Reference: 0012345678', 'en', 'Reference: 0 0 1 2 3 4 5 6 7 8.'],
+    ['Stock: 12,000', 'en', 'Stock: 12000.'],
+    ['1. Late delivery', 'en', '1: Late delivery.'],
+    ['See https://demo.example/a/2026?x=12 for more.', 'en', 'See the link in the chat for more.'],
+    ['Open 09:00 to 18:00, 7 days, room A4, 5th floor, 24h', 'en', 'Open 09:00 to 18:00, 7 days, room A4, 5th floor, 24h.'],
+    ['ALL 5 of them', 'en', 'ALL 5 of them.'],
+    ['Which order?', 'en', 'Which order?'],
+    ['Wrong date 2026-13-45', 'en', 'Wrong date 2026-13-45.'],
+  ];
+  for (const [written, locale, spoken] of rows) {
+    assert.equal(spokenLine(written, locale), spoken);
+    assert.deepEqual(figuresOf(spoken), figuresOf(written.replace(/^1\. /, '1 ')), written);
+  }
+});
+
+test('the reader of figures knows nothing of how they are said, and tells one from another', () => {
+  assert.deepEqual(figuresOf('SAR 1,250.00 on 2026-12-28 at 14:30:00 for DS-20417, ١٢٫٥'), ['1250', '2026-12-28', '14:30', '20417', '12.5']);
+  assert.deepEqual(figuresOf('1250 riyals on 28 December 2026 at 14:30 for D S, 2 0 4 1 7, 12.5'), ['1250', '2026-12-28', '14:30', '20417', '12.5']);
+  for (const [a, b] of [['1,250.00', '1,205.00'], ['12.50', '1250'], ['2026-12-28', '2026-11-28'], ['DS-20417', 'D S, 2 0 4 1'], ['14:30', '14:03'], ['5 and 6', '6 and 5']] as const) assert.notDeepEqual(figuresOf(a), figuresOf(b), a);
+});
+
+test('a line whose figures would not be the same is said as it is written', () => {
+  // Three groups in one that no rule reads right are left alone, whatever they become.
+  for (const odd of ['1.2.3.4 is no number', 'SAR 1,25.0', 'v2,3,4', 'AB12-3456-X7 and 12,34,567']) {
+    const spoken = spokenLine(odd, 'en');
+    assert.deepEqual(figuresOf(spoken), figuresOf(odd), odd);
+  }
+});
+
+test('choices are said as something to say, a card only where the answer does not say it, sources by name; no layout and no address', () => {
+  const question = 'Which order?';
+  const actions = ['ab-1001', 'ab-1002'].map((value, index) => ({ id: `choice-${index + 1}`, label: value, kind: 'reply' as const, value: { slot: 'order', value } }));
+  const { parts, whole } = spokenOf(answer(question, {
+    status: 'needs_input', ui: [{ component: 'slot_select', version: 1, props: {}, fallbackText: `${question}\n1. ab-1001\n2. ab-1002`, actions: [...actions, { id: 'cancel', label: 'Cancel', kind: 'cancel', value: { cancel: true } }] }],
+    citations: [{ id: 'c', kind: 'document', sourceId: 'd', title: 'Returns', uri: 'https://demo.example/returns' }, { id: 'r', kind: 'action_result', sourceId: 'r', title: 'Orders' }] as unknown as TurnResponse['citations'],
+  }));
+  assert.equal(whole, true);
+  assert.deepEqual(parts, ['Which order?\nThis is from: Returns.\nYou can say: A B, 1 0 0 1; A B, 1 0 0 2.']);
+});
+
+test('a long answer comes in parts and all of it; a question is said as one', () => {
+  const long = Array.from({ length: 40 }, (_none, index) => `Order AB-${1000 + index}: SAR ${index + 1},000.00 on 2026-12-${String((index % 28) + 1).padStart(2, '0')}`).join('\n');
+  const { parts, whole } = spokenOf(answer(long));
+  assert.ok(parts.length > 1 && !whole);
+  assert.ok(parts.every((part) => part.length <= MOST_AT_ONCE));
+  assert.deepEqual(figuresOf(parts.join('\n')), figuresOf(long));
+  assert.equal(spokenOf(answer(long, { status: 'needs_confirmation' })).whole, true);
+});
+
+test('what a person wrote is not said by the assistant, and what goes to one is not answered', () => {
+  const handoff = { state: 'taken', messages: [{ id: 'm.1', at: '', from: 'person', name: 'Help', text: 'I have your order in my hand' }] } as const;
+  const with_person = spokenOf(answer('', { status: 'with_person', handoff }));
+  assert.match(with_person.parts.join(), /given to the person who answers you/);
+  assert.equal(JSON.stringify([with_person, spokenOf(answer('Hello.', { handoff }))]).includes('in my hand'), false);
+});
+
+test('somebody asks for the rest in their own words, and only then', () => {
+  for (const text of ['go on', 'Go on, please.', 'more', 'تابع', 'أكمل من فضلك', 'المزيد']) assert.equal(saysGoOn(text), true, text);
+  for (const text of ['go on holiday', 'one more order', 'yes', 'no more']) assert.equal(saysGoOn(text), false, text);
+});
+
+test('every sentence of the voice is there in both languages and holds no figure', () => {
+  const all = allVoiceWords();
+  assert.ok(all.length >= 18 && all.every((text) => text.trim() !== '' && figuresOf(text).length === 0));
+});

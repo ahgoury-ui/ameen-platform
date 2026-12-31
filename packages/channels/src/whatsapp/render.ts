@@ -51,7 +51,7 @@ export function readButtonId(id: string): { readonly card: string; readonly inde
 }
 
 /** The lines of a card that the answer does not say already, without the numbered lines whose words stand on a button. */
-function linesLeft(card: UiPayload, said: string, labels: ReadonlySet<string>): string[] {
+export function linesLeft(card: UiPayload, said: string, labels: ReadonlySet<string>): string[] {
   const has = new Set(said.split('\n').map(compact));
   if (compact(said).includes(compact(card.fallbackText))) return [];
   return card.fallbackText.split('\n').filter((line) => line.trim() !== '' && !has.has(compact(line)) && !labels.has(compact(line.replace(/^\d+\.\s/, ''))));
@@ -59,7 +59,7 @@ function linesLeft(card: UiPayload, said: string, labels: ReadonlySet<string>): 
 
 const inputOf = (action: UiAction): TurnInput => ({ kind: 'ui_action', actionId: action.id, ...(action.value === undefined ? {} : { value: action.value }) });
 
-function choicesOf(ui: readonly UiPayload[], confirmation: ConfirmationRequest | undefined, locale: string): Choice[] {
+export function choicesOf(ui: readonly UiPayload[], confirmation: ConfirmationRequest | undefined, locale: string): Choice[] {
   const actions = ui.flatMap((payload) => payload.actions ?? []).filter(({ kind }) => kind !== 'link');
   const found = actions.map((action): Choice => ({ label: action.label, input: inputOf(action) }));
   // A confirmation whose card brought no buttons of its own is answered with its token.

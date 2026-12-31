@@ -65,11 +65,12 @@ A long answer is given in parts: after the first, "go on" or a press gives the n
 ## The browser
 
 1. The first press shows and speaks who is talking (an automated assistant, in the tenant's words) and what happens to the sound. **Nothing is recorded or heard before "Agree"**, and the agreement is on record. A customer who signed in must have given the consents the tenant demands; without them nothing is transcribed.
-2. The button is pressed to talk and pressed again to end; it says so while the microphone is on. There is no listening in between. 30 seconds at most.
+2. The button is pressed to talk and pressed again to end; it says so while the microphone is on. There is no listening in between. 30 seconds at most. When the chat is closed, the microphone goes off and what was said until then is let go of.
 3. The sound goes to the tenant's own host, and comes back as text. The text goes the way of a typed message, so it stands in the conversation, and with it the answer.
 4. The server speaks answers of this session by their number, and its own fixed sentences. It takes no text to speak from a client: otherwise anybody could have it say anything in the tenant's voice.
-5. Pressing to talk stops the speaking and nothing else. What the turn does goes on, and its answer is written. An answer that was cut off has not been heard, so its question cannot be agreed to by voice.
-6. A slow answer is bridged with a spoken "one moment". What fails is said in writing, and one writes on in the same conversation.
+5. What was written is answered in writing, and what was spoken in both ways. The customer can turn the reading aloud off; no question has then been heard, so there is the button.
+6. Pressing to talk stops the speaking and nothing else. What the turn does goes on, and its answer is written. An answer that was cut off has not been heard, so its question cannot be agreed to by voice.
+7. A slow answer is bridged with a spoken "one moment". What fails is said in writing, and one writes on in the same conversation.
 
 Everything can be done by keyboard and without sound. The page of the widget is allowed the microphone only where the tenant turned voice on; the page around it is asked for it by the frame's `allow`, and nothing else of the content policy changes.
 
@@ -81,9 +82,9 @@ The transcript passes through the browser on its way into the turn. *Keeping it 
 
 ## The setting, and the limits
 
-The operator names providers (`speech`): address, models, voices, region, where the key lies. A tenant chooses one and the minutes for a day. `tenant.manage` asks, `privacy.manage` approves the words about what passes to the provider; one person turns it off at once. A provider in a region the tenant's data may not be in is refused, at the change and again at each use. The offline provider is not offered in production.
+The operator names providers (`speech`): address, models, voices, region, where the key lies. A tenant chooses one and the minutes for a day. `tenant.manage` asks, `privacy.manage` approves the words about what passes to the provider; one person turns it off at once. A provider in a region the tenant's data may not be in is refused, at the change and again at each use. The offline provider is not offered in production. It hears what is written in a chunk beside the sound, so of a real voice it understands nothing.
 
-The minutes of a day count what is heard and what is spoken, for all servers together. When they are used up, voice stops and writing goes on. While the platform or the tenant is stopped nothing is heard; in safe mode neither, because recognising speech is a model. A sound is 30 seconds and 1 MB at most and is measured before a provider sees it; one that holds nothing but silence is not sent.
+The minutes of a day count what is heard and what is spoken, for all servers together, and one customer (or one address, for those who have not signed in) gets thirty of them at most. They are counted before the provider is asked; what is spoken is reckoned from the length of its text. When they are used up, voice stops and writing goes on. While the platform or the tenant is stopped nothing is heard; in safe mode neither, because recognising speech is a model. A sound is 30 seconds and 1 MB at most and is measured before a provider sees it; one that holds nothing but silence is not sent.
 
 ## A person
 

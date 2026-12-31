@@ -1,5 +1,5 @@
 /** What the job of a case does: puts right what somebody left behind, sends what a channel can send by itself, and does what is due though nobody does anything. Decision 0123. */
-import { type HandoffMessage, type OutboundPort, type TenantScope } from '@ameen/kernel';
+import { isPlatformError, type HandoffMessage, type OutboundPort, type OutboundTarget, type TenantScope } from '@ameen/kernel';
 import type { Switches } from '../switches.js';
 import type { Cases } from './cases.js';
 import { allGiven, dueOf, isGiven, levelThere, reaches } from './fold.js';
@@ -21,13 +21,15 @@ export interface TimesDeps {
 /** Whether a channel of this conversation can be written to. */
 export const canSend = ({ outbound }: Pick<TimesDeps, 'outbound'>, scope: TenantScope, { opening: { channel } }: CaseState): boolean => channel !== undefined && outbound?.canSend(scope, channel) === true;
 
-async function tried(deps: TimesDeps, send: () => Promise<void>): Promise<boolean> {
+/** Tries until it was sent, or the channel says that trying again is of no use. Gives why it was not. */
+async function tried(deps: TimesDeps, send: () => Promise<void>): Promise<'sent' | { readonly why: string }> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       await send();
-      return true;
-    } catch {
-      if (attempt >= TRIES) return false;
+      return 'sent';
+    } catch (error) {
+      const { final, reason } = (isPlatformError(error) ? error.details : undefined) ?? {};
+      if (attempt >= TRIES || final === true) return { why: typeof reason === 'string' && /^[a-z_]{1,40}$/.test(reason) ? reason : 'failed' };
       await deps.wait(FIRST_WAIT_MS * 2 ** (attempt - 1));
     }
   }
@@ -51,21 +53,27 @@ async function sendAll(deps: TimesDeps, scope: TenantScope, found: CaseState): P
   const { cases, outbound } = deps;
   const { channel, locale, customerId } = state.opening;
   if (!outbound || !channel || !canSend(deps, scope, state)) return state;
+  const to: OutboundTarget = { channel, locale, ...(customerId === undefined ? {} : { customerId }) };
+  // A level nobody can tell is the lowest: what needs more waits.
+  const level = outbound.level ? await outbound.level(scope, to).catch(() => 'anonymous' as const) : undefined;
   const before = await waitingBefore(cases, scope, state);
   let behind: string | undefined;
   for (const said of state.said) {
     if (isGiven(state, said.sequence)) continue;
     if (state.stuck !== undefined && !isGiven(state, state.stuck)) break;
     // The customer reads on their channel that something waits, once a turn of theirs is answered there.
-    if (behind === undefined && !reaches(levelThere(state), said.level)) behind = `${state.id}.${said.sequence}`;
+    if (behind === undefined && !reaches(level ?? levelThere(state), said.level)) {
+      behind = `${state.id}.${said.sequence}`;
+      await outbound.waits?.(scope, to, behind).catch(() => undefined);
+    }
     if (behind !== undefined && said.what === 'message') continue;
     if ((await deps.switches.mode(scope).catch(() => 'stopped' as const)) === 'stopped') {
       await cases.store.soon(scope, state.id, cases.now + STOPPED_MS);
       break;
     }
     const message: HandoffMessage = { id: `${state.id}.${said.sequence}`, at: said.at, from: said.what === 'message' ? 'person' : 'platform', name: titled(said.title, locale, state.queue), text: wordsOf(said, state, locale) };
-    const sent = await tried(deps, () => outbound.send(scope, { channel, locale, ...(customerId === undefined ? {} : { customerId }) }, message));
-    const next = await cases.change(scope, state.id, (now) => (isGiven(now, said.sequence) ? undefined : [{ type: 'sent', data: { upTo: said.sequence, ...(sent ? {} : { failed: true as const }), ...(behind === undefined ? {} : { alone: true as const }), ...(before.length === 0 && behind === undefined ? {} : { behind: [...before, ...(behind === undefined ? [] : [behind])] }) } }]));
+    const sent = await tried(deps, () => outbound.send(scope, to, message));
+    const next = await cases.change(scope, state.id, (now) => (isGiven(now, said.sequence) ? undefined : [{ type: 'sent', data: { upTo: said.sequence, ...(sent === 'sent' ? {} : { failed: true as const, why: sent.why }), ...(behind === undefined ? {} : { alone: true as const }), ...(before.length === 0 && behind === undefined ? {} : { behind: [...before, ...(behind === undefined ? [] : [behind])] }) } }]));
     if (!next) return state;
     state = next;
   }

@@ -5,7 +5,7 @@ import type { RuntimeMode } from '@ameen/agent-runtime';
 import { withTenant } from '@ameen/kernel';
 import type { SimulatedCall } from '../lib/call-simulator.mjs';
 import { watched } from './admin-helpers.js';
-import { SHOP, callWorld, said, scope, type CallOptions, type CallWorld } from './call-kit.js';
+import { NOON, SHOP, callWorld, said, scope, type CallOptions, type CallWorld } from './call-kit.js';
 
 const MINUTE = 60_000;
 const actor = { kind: 'staff', id: 'demo-security' } as const;
@@ -143,7 +143,7 @@ test('what a turn had done before the stop is still told', async (t) => {
 });
 
 test('a call lasts half an hour, a tenant has its minutes of a day, and thirty calls begin in a minute: what is over is said, and recorded once', async (t) => {
-  const world = await callWorld(t, { minutesPerDay: 40 });
+  const world = await callWorld(t, { minutesPerDay: 40, held: NOON });
   const long = await world.signedIn('cust-1');
   await ask(long);
   await world.later(31 * MINUTE);

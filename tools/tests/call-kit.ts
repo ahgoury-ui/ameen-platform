@@ -20,6 +20,8 @@ export const CALLER = '971500000009';
 export const SECRET = 'signing-secret-of-the-shop';
 export const SETTINGS = { number: NUMBER, signatureSecretRef: 'env:demo-shop_SIGNS', minutesPerDay: 600 };
 export const scope = tenantScope(SHOP);
+/** For a test of what holds for a minute or a day: no such window ends while it runs. */
+export const NOON = Date.UTC(2027, 0, 10, 12);
 
 export interface CallWorld extends AdminWorld {
   readonly simulator: CallSimulator;

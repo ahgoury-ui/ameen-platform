@@ -8,12 +8,11 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { Figures } from '@ameen/trust';
 import { QUEUES } from './admin-helpers.js';
-import { SHOP, callWorld, said, type CallOptions, type CallWorld } from './call-kit.js';
+import { NOON, SHOP, callWorld, said, type CallOptions, type CallWorld } from './call-kit.js';
 import { checked, givePlan, monthOf, planWith } from './usage-kit.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
-const NOON = Date.UTC(2027, 0, 10, 12);
 const heldWorld = (t: TestContext, options: CallOptions = {}): Promise<CallWorld> => callWorld(t, { held: NOON, ...options });
 const entries = async (world: CallWorld): Promise<unknown[]> => (await world.ledger(SHOP, 'call.time.used')).map(({ data }) => [data['from'], data['ms']]);
 /** What anybody counts from the exported ledger. */

@@ -4,7 +4,7 @@ import { connect } from 'node:net';
 import { test } from 'node:test';
 import { createCallSimulator, wrongIn } from '../lib/call-simulator.mjs';
 import { send, type Answer } from '../lib/http-client.mjs';
-import { CALLER, NUMBER, SECRET, SHOP, callWorld, said, scope, type CallWorld } from './call-kit.js';
+import { NOON, CALLER, NUMBER, SECRET, SHOP, callWorld, said, scope, type CallWorld } from './call-kit.js';
 
 const HOTEL = 'demo-hotel';
 const ANSWER = '/v1/calls/answer';
@@ -54,7 +54,7 @@ test('without the signature of its very bytes nothing is looked at, kept or answ
 });
 
 test('the signature comes before the number of the step, and whatever is refused before a good signature counts against the address, also a body that is too large', async (t) => {
-  const world = await callWorld(t);
+  const world = await callWorld(t, { held: NOON });
   const body = incoming();
   for (const path of ['/v1/calls/step', '/v1/calls/step?n=x']) assert.equal((await post(world, path, body)).status, 401, path);
   assert.equal((await post(world, '/v1/calls/step', body, world.simulator.sign(body))).status, 400);

@@ -7,7 +7,7 @@
   "steps": [
     {
       "id": "which",
-      "kind": "collect",
+      "kind": "ask",
       "slots": [
         {
           "name": "order",

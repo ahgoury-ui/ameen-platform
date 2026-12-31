@@ -1,7 +1,7 @@
 /** What staff see of runs: which there are and in what order, and of an approval exactly what the customer said yes to, or that it is no longer that. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MINUTE, SHOP, runBench } from './runs-kit.js';
+import { MINUTE, SHOP, runBench, staff } from './runs-kit.js';
 
 const ORDER = { which: { order: 'ab-1001' }, look: { total: 900 } };
 
@@ -31,6 +31,21 @@ test('where the action is no longer what the customer said yes to, staff are tol
   delete b.sections['agents'];
   const { items: [run] } = await b.runtime.runs.list(SHOP);
   assert.deepEqual([run?.approval?.changed, run?.workflow.id, run?.waitsFor], [true, 'pause', 'approval']);
+});
+
+test('what was decided or reported waits for nobody any more, before the run has gone on', async () => {
+  const { b, digest } = await waiting();
+  const states = async (): Promise<unknown[]> => Promise.all(['approval', 'event', 'nobody'].map(async (waitsFor) => (await b.runtime.runs.list(SHOP, { waitsFor })).items.length));
+  assert.deepEqual(await states(), [1, 0, 0]);
+  await b.runtime.runs.decide(SHOP, 'run_1', { principal: staff('sara'), digest, accepted: true });
+  const run = await b.runtime.runs.get(SHOP, 'run_1');
+  assert.deepEqual([await states(), run.approval, run.waitsUntil, run.decisions.length], [[0, 0, 1], undefined, undefined, 1]);
+  await b.jobs();
+  assert.deepEqual(await states(), [0, 1, 0]);
+  await b.runtime.runs.report(SHOP, 'run_1', { principal: staff('omar'), event: 'parcel-back' });
+  assert.deepEqual(await states(), [0, 0, 1]);
+  await b.jobs();
+  assert.deepEqual((await b.run()).outcome, { end: 'completed' });
 });
 
 test('of what waits the longest waiting comes first, of all the newest; and a list comes in pages', async () => {

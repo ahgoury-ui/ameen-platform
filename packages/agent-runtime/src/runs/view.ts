@@ -63,8 +63,8 @@ export function queryOf({ waitsFor, limit = PAGE, cursor }: RunListOptions): Doc
   };
 }
 
-function approvalOf(crypto: CryptoRegistry, view: PackView, { flow, wait, values }: RunRecord): ApprovalView | undefined {
-  if (wait?.for !== 'approval') return undefined;
+function approvalOf(crypto: CryptoRegistry, view: PackView, { flow, wait, waitsFor, values }: RunRecord): ApprovalView | undefined {
+  if (waitsFor !== 'approval' || wait?.for !== 'approval') return undefined;
   const { digest = '', askedAt } = wait;
   const step = stepOf(flow, wait.covers ?? '');
   const action = view.actions.get(step?.action ?? '');
@@ -87,7 +87,7 @@ export function viewOf(crypto: CryptoRegistry, view: PackView, record: RunRecord
   const open = waitsFor === 'ended' ? [] : flow.steps.flatMap(({ event }) => (event === undefined || events.includes(event) ? [] : [event]));
   return {
     id, workflow: { id: flow.id, title: flow.title, version: flow.packVersion }, customerId, startedAt, ...(endedAt === '' ? {} : { endedAt }), at, waitsFor,
-    ...(wait ? { waitsUntil: new Date(wait.until).toISOString() } : {}), ...(approval ? { approval } : {}), events: open, ...(outcome ? { outcome } : {}),
+    ...(wait && waitsFor !== 'nobody' ? { waitsUntil: new Date(wait.until).toISOString() } : {}), ...(approval ? { approval } : {}), events: open, ...(outcome ? { outcome } : {}),
   };
 }
 

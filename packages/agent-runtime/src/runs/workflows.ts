@@ -205,7 +205,8 @@ export class Workflows implements WorkflowRuns {
     const sequence = await this.#audit(scope, record, 'runtime.run.approval.decided', actorOf(principal), { covers, digest, accepted, persons });
     // The ledger may have taken its time. A yes that is written too late is none.
     if (now() >= wait.until) throw fail(ErrorCodes.CONFLICT, 'too_late');
-    await this.#noted(scope, held, { decisions: [...record.decisions, { step: record.at, taken: record.taken, covers, digest, accepted, by: principal.id, persons, record: sequence, at }] });
+    // Nobody is asked again for what was decided, though the run has not gone on yet.
+    await this.#noted(scope, held, { waitsFor: 'nobody', decisions: [...record.decisions, { step: record.at, taken: record.taken, covers, digest, accepted, by: principal.id, persons, record: sequence, at }] });
   }
 
   async report(scope: TenantScope, runId: string, { principal, event }: ByStaff & { readonly event: string }): Promise<void> {
@@ -218,7 +219,7 @@ export class Workflows implements WorkflowRuns {
     if (record.events.length >= BOUNDS.events) throw fail(ErrorCodes.CONFLICT, 'too_many_events');
     if (record.wait?.for === 'event' && record.wait.event === event && this.#deps.now() >= record.wait.until) throw fail(ErrorCodes.CONFLICT, 'too_late');
     await this.#audit(scope, record, 'runtime.run.event', actorOf(principal), { event });
-    await this.#noted(scope, held, { events: [...record.events, event] });
+    await this.#noted(scope, held, { events: [...record.events, event], ...(record.waitsFor === 'event' && record.wait?.event === event ? { waitsFor: 'nobody' as const } : {}) });
   }
 
   async end(scope: TenantScope, runId: string, { principal, reason }: ByStaff & { readonly reason: string }): Promise<void> {

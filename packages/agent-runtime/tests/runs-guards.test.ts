@@ -130,7 +130,7 @@ test('a workflow that was taken away, or an action it still needs, ends its runs
   await decided(b, run);
   b.sections['agents'] = [];
   await assert.rejects(b.jobs());
-  assert.equal((await b.run()).waitsFor, 'approval');
+  assert.equal((await b.run()).waitsFor, 'nobody', 'decided, and it has not gone on');
 });
 
 test('consent is asked for before every action, and what the packs change meanwhile does not change the steps of a run', async () => {

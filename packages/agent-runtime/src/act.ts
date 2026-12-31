@@ -12,7 +12,7 @@ import { instructionTextIn } from './guards.js';
 import { say } from './messages.js';
 import type { SlotHintView } from './pack-view.js';
 import type { Matcher } from './patterns.js';
-import { answerActions, answered, ask as openQuestion } from './question.js';
+import { answerActions, answered, ask as openQuestion, worded } from './question.js';
 import { reasonOf } from './reasons.js';
 import { questionFor, textOfResult, uiOfQuestion, uiOfResult } from './render.js';
 import type { Route } from './router.js';
@@ -135,7 +135,7 @@ function askText(ctx: TurnContext, title: string, args: JsonObject): string {
 export function showYes(ctx: TurnContext, intent: Intent, action: ActionDef, args: JsonObject, question: OpenQuestion, fields: Pick<Part, 'level'> & Partial<Part>): Part {
   const { confirmation } = fields;
   const card = confirmation ? cardOf(ctx, action, confirmation.summary, question) : cardFor(ctx, action, args, question);
-  return basePart(intent, { outcome: 'confirmation', status: 'needs_confirmation', text: askText(ctx, titleOf(ctx, action), args), ui: [card], ...fields });
+  return basePart(intent, { outcome: 'confirmation', status: 'needs_confirmation', text: worded(ctx, askText(ctx, titleOf(ctx, action), args)), ui: [card], ...fields });
 }
 
 /** What an outcome means for the answer. `key` is the idempotency key the request was made under. */
@@ -278,7 +278,7 @@ async function ask(ctx: TurnContext, intent: Intent, action: ActionDef, slots: R
   // The pack's own question: a fixed text of a signed pack, said as it stands.
   ctx.fixed.add(question);
   const first = bad ?? wrongMoney(ctx, action, slot, intent.text);
-  const text = `${first === undefined ? '' : `${first} `}${question}`;
+  const text = `${first === undefined ? '' : `${first} `}${worded(ctx, question)}`;
   return basePart(intent, { outcome: 'asked', status: 'needs_input', text, ui: [ui], askedSlot: slot.name, level });
 }
 

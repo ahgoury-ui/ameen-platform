@@ -6,13 +6,16 @@
  * the action gateway, or a typed answer that arrived after the reply was ready. Everything else is
  * a new message. Only the customer in person gives a yes (`customerInPerson` in `gate.ts`).
  */
-import { canonicalJson, cryptoRegistry, type JsonValue, type Locale, type UiAction } from '@ameen/kernel';
+import { canonicalJson, cryptoRegistry, type Heard, type JsonValue, type Locale, type UiAction } from '@ameen/kernel';
+import { heardAs } from './heard.js';
 import { sayings } from './messages.js';
 import type { Dialogue, OpenQuestion, Pending, TurnContext } from './types.js';
 
 /** What the customer sent, as a text and as the press it may have been. */
 export interface Said {
   readonly text: string;
+  /** It was spoken: what the channel knows of that. */
+  readonly heard?: Heard;
   readonly press?: {
     readonly slot?: string; readonly value?: JsonValue; readonly cancel?: boolean; readonly choose?: string; readonly confirm?: boolean;
     /** The token of the action gateway, of a confirmation that names one. */
@@ -29,6 +32,8 @@ export type Verdict =
   | { readonly as: 'early' }
   /** A press for a question that is not the open one: nothing changes. */
   | { readonly as: 'stale' }
+  /** It was spoken, and is not certain enough for what it would be: nothing changes, and it is asked again. */
+  | { readonly as: 'unclear' }
   | { readonly as: 'new' };
 
 const LETTERS = 'abcdefghijklmnop';
@@ -58,6 +63,13 @@ export function ask(ctx: TurnContext, kind: OpenQuestion['kind'], action: string
   ctx.tokens.push(id);
   ctx.dialogue = { ...answered(ctx.dialogue), ...about, question };
   return question;
+}
+
+/** Keeps the words of the question that this turn just opened. */
+export function worded(ctx: TurnContext, text: string): string {
+  const { question } = ctx.dialogue;
+  if (question?.turnId === ctx.turnId) ctx.dialogue = { ...ctx.dialogue, question: { ...question, text } };
+  return text;
 }
 
 export function digestOf(ctx: TurnContext, kind: OpenQuestion['kind'], action: string, shown: JsonValue): string {
@@ -111,7 +123,8 @@ export function verdictOn(ctx: TurnContext, said: Said): Verdict {
   const { question, pending, asking } = ctx.dialogue;
   const value = asksValue(ctx.dialogue);
   const token = question?.kind === 'confirmation' ? pending?.token : question?.kind === 'step' ? asking?.token : undefined;
-  const { press, text } = said;
+  const { press, text, heard } = said;
+  if (heard && !press) return heardAs(heard, text, { ...(question ? { question } : {}), value, arrived: question !== undefined && arrivedAfter(ctx, question) });
   if (press?.token !== undefined) return token === press.token ? { as: 'answer', accepted: press.confirm === true } : { as: 'stale' };
   // A press on a card answers the question whose id it carries, and no other. A press to confirm that carries none answers nothing.
   if (press?.question !== undefined || press?.confirm === true) {

@@ -9,6 +9,7 @@ import { handedOver, type CaseOfTurn } from './cases/turn.js';
 import { compose, draftOf } from './compose.js';
 import { Halted, createContext, endingOf, fixedEnding, type Ending } from './context.js';
 import { CASE_STEPS, brokenParts, closeAtGateway, unseenParts, withoutUnseen } from './ending.js';
+import { readBack } from './heard.js';
 import type { Findings } from './intake.js';
 import { TurnLost, type Journal } from './journal.js';
 import { say } from './messages.js';
@@ -125,7 +126,7 @@ export class Ends {
       // A turn that is taken up again leaves nothing open: the customer has not seen its questions.
       const all = again ? await withoutUnseen(ctx, said) : said;
       if ((await ctx.modeNow()) === 'stopped') throw new Halted();
-      const ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
+      const ending = readBack(ctx, all, endingOf(ctx, all, await compose(ctx, all, text), firstOfSession));
       if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${ctx.sessionName}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
       await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: ctx.sessionName, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
       const runs = { told: ctx.told, ...(ctx.runs ? { runs: ctx.runs } : {}) };

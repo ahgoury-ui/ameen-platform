@@ -30,7 +30,7 @@ export function routeOfAction(ctx: TurnContext, action: ActionDef, decidedBy: Ro
 /** What the customer sent, as a text and as the press it may have been. A press carries what the card it was on gave it, and nothing is read into it. */
 export function saidOf(ctx: TurnContext): Said {
   const { input } = ctx.request;
-  if (input.kind === 'text') return { text: input.text };
+  if (input.kind === 'text') return { text: input.text, ...(input.heard === undefined ? {} : { heard: input.heard }) };
   if (input.kind === 'confirmation') return { text: '', press: { confirm: input.accepted, token: input.token } };
   const value: JsonValue | undefined = input.value;
   const record = isRecord(value) ? value : {};

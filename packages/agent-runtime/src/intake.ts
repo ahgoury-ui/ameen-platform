@@ -5,7 +5,7 @@
  * seen are taken out, whole card numbers and things of the form of a secret are removed, and known
  * attempts at the instructions are marked. The rest of the engine sees only what this returns.
  */
-import type { JsonValue, TurnInput, TurnRequest } from '@ameen/kernel';
+import type { Heard, JsonValue, TurnInput, TurnRequest } from '@ameen/kernel';
 import { guardInput } from './guards.js';
 import { cut, isRecord } from './text.js';
 
@@ -53,8 +53,14 @@ class Counter {
   }
 }
 
+/** What a channel says of a spoken message, without anything else that came with it. A certainty that is none is the least there is. */
+function factsOf({ certainty, after }: Heard): Heard {
+  const sound = typeof certainty === 'number' && certainty >= 0 && certainty <= 1;
+  return { ...(certainty === undefined ? {} : { certainty: sound ? certainty : 0 }), ...(typeof after === 'string' ? { after: cut(after, 64) } : {}) };
+}
+
 function inputOf(input: TurnInput, counter: Counter, most: number): TurnInput {
-  if (input.kind === 'text') return { kind: 'text', text: counter.text(input.text, most) };
+  if (input.kind === 'text') return { kind: 'text', text: counter.text(input.text, most), ...(input.heard === undefined ? {} : { heard: factsOf(input.heard) }) };
   // A token is compared and never read. One that the way in would change is no token of the gateway.
   if (input.kind === 'confirmation') return { kind: 'confirmation', token: counter.text(input.token, 1024) === input.token ? input.token : '', accepted: input.accepted === true };
   return { kind: 'ui_action', actionId: input.actionId, ...(input.value === undefined ? {} : { value: counter.value(input.value, most) }) };

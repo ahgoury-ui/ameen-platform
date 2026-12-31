@@ -5,9 +5,18 @@ import type { ActorRef, AutonomyLevel, ChannelRef, Citation, CustomerRef, IsoTim
 import type { Principal } from './identity.js';
 import type { UiPayload } from './ui.js';
 
+/** What a channel knows of a message that was spoken. It states facts and draws no conclusion from them: whether a yes was a yes is decided by the engine. */
+export interface Heard {
+  /** How sure the provider was of the words, from 0 to 1. Not there when it does not say. */
+  readonly certainty?: number;
+  /** The question of the assistant that had been spoken to its end before the customer began to speak: the id its buttons carry. */
+  readonly after?: string;
+}
+
 /** What the customer sent. */
 export type TurnInput =
-  | { readonly kind: 'text'; readonly text: string }
+  /** `heard`: it was spoken, and somebody else made the words of it. */
+  | { readonly kind: 'text'; readonly text: string; readonly heard?: Heard }
   /** A press on a `UiAction`. */
   | { readonly kind: 'ui_action'; readonly actionId: string; readonly value?: JsonValue }
   /** The answer to a confirmation request. */

@@ -71,6 +71,8 @@ test('a long answer comes in parts and all of it; a question is said as one', ()
   assert.ok(parts.every((part) => part.length <= MOST_AT_ONCE));
   assert.deepEqual(figuresOf(parts.join('\n')), figuresOf(long));
   assert.equal(spokenOf(answer(long, { status: 'needs_confirmation' })).whole, true);
+  const summary = { component: 'confirmation', version: 1, props: {}, fallbackText: 'Pay SAR 1,250.00 to AB-1001', actions: [] } as unknown as NonNullable<TurnResponse['confirmation']>['summary'];
+  assert.match(spokenOf(answer('Please confirm.', { status: 'needs_confirmation', confirmation: { token: 't', actionId: 'a', expiresAt: '', summary } as unknown as NonNullable<TurnResponse['confirmation']> })).parts.join(), /Pay 1250 Saudi riyals to A B, 1 0 0 1/, 'what is confirmed is said, also where only the summary says it');
 });
 
 test('what a person wrote is not said by the assistant, and what goes to one is not answered', () => {

@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { tenantScope, type Heard, type JsonObject, type TurnInput, type TurnResponse } from '@ameen/kernel';
 import { HEARD_SURELY, saysYesClearly } from '../src/heard.js';
 import { harness, pressOn, type Harness } from './harness.js';
+import { PAUSE, runBench } from './runs-kit.js';
 
 const NOTE = 'order note: leave it at the door';
 const CANCEL = 'cancel order ab-1001';
@@ -78,6 +79,37 @@ for (const [name, say, action, value] of WRITES) {
     assert.equal(done(h, action), 1);
   });
 }
+
+test('a yes that was sent before its question was there is none, whatever the client says of it', async () => {
+  const h = harness();
+  const received = new Date(h.clock.now() - 1).toISOString();
+  const asked = await h.tell(spoken(NOTE));
+  assert.equal((await h.tell(after(asked.response, 'yes, confirm'), { receivedAt: received })).response.status, 'needs_confirmation');
+  assert.equal(done(h, 'orders.note'), 0);
+});
+
+test('the question of a run stays open after two unclear answers, but no yes by voice is taken any more: a press is', async () => {
+  const b = runBench([PAUSE], { results: { 'orders.status': { id: 'ab-1001', state: 'shipped', total: 50 } } });
+  const asked = (await b.tell(spoken('please pause the delivery of ab-1001'))).response;
+  assert.equal(asked.status, 'needs_confirmation');
+  await b.tell(after(asked, 'ok'));
+  assert.match((await b.tell(after(asked, 'mm'))).response.text, /press a button or write/);
+  await b.tell(after(asked, 'yes, confirm'));
+  assert.equal(b.executed.get('orders.pause'), undefined);
+  await b.tell(pressOn(asked, 'confirm'));
+  assert.equal(b.executed.get('orders.pause'), 1);
+});
+
+test('a piece of the question itself is the loudspeaker: neither a request nor a value', async () => {
+  const h = harness();
+  const asked = await h.tell(spoken(NOTE));
+  const { response } = await h.tell(spoken('leave it at the door'));
+  assert.equal(idOn(response), idOn(asked.response));
+  assert.match(response.text, /did not hear a clear answer/);
+  const other = harness();
+  await other.tell(spoken('cancel an order'));
+  assert.match((await other.tell(spoken('which order'))).response.text, /did not hear that well[\s\S]*Which order\?/);
+});
 
 test('a typed ok is still a yes: whoever types it saw the question', async () => {
   const h = harness();

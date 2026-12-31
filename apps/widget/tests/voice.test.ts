@@ -15,7 +15,7 @@ interface Room {
   readonly document: FakeDocument;
   readonly page: FakeElement;
   readonly asked: { readonly path: string; readonly body: any }[];
-  readonly microphone: { on: boolean; asked: number; refused?: boolean; late?: Promise<void> };
+  readonly microphone: { on: boolean; asked: number; refused?: boolean; late?: Promise<void> | undefined };
   /** What is played now, and its two ends. */
   readonly played: { readonly sound: string; stopped: boolean; end(): Promise<void> }[];
   readonly timers: { readonly ms: number; readonly work: () => void; gone: boolean }[];
@@ -146,6 +146,32 @@ test('a question counts as heard only when it was spoken to its end; who talks i
   assert.deepEqual(heardIn(one.asked), { certainty: 1 }, 'the question before the last answer is over');
 });
 
+test('the first word ends the speaking at once; an answer that was cut off leaves no earlier question as heard, and nothing is said into the open microphone', async () => {
+  const one = await room();
+  await one.agree();
+  await one.say({ text: 'cancel order 7' }, answer({ status: 'needs_confirmation', ui: [QUESTION] }));
+  await one.press('Talk');
+  assert.deepEqual([one.played[0]?.stopped, one.microphone.on], [true, true]);
+  one.chat.quiet();
+  await one.say({ text: 'what' }, answer({ turnId: 'turn_2', status: 'needs_confirmation', ui: [QUESTION] }));
+  await one.played.at(-1)?.end();
+  one.answers.set('/v1/voice/speak', [() => json({ sound: 'first', part: 0, parts: 2, whole: false })]);
+  await one.say({ text: 'where is it' }, answer({ turnId: 'turn_3' }));
+  await one.say({ text: 'yes' }, answer({ turnId: 'turn_4' }));
+  assert.deepEqual(heardIn(one.asked), {}, 'another answer had come');
+  one.answers.set('/v1/voice/speak', [() => json({ sound: 'first', part: 0, parts: 2, whole: false })]);
+  await one.say({ text: 'tell me everything' }, answer({ turnId: 'turn_5' }));
+  await one.played.at(-1)?.end();
+  await one.press('Talk');
+  const [before, spoken] = [one.played.length, one.asked.filter(({ path }) => path === '/v1/voice/speak').length];
+  assert.equal(one.page.button('Go on').attributes.get('data-shown'), 'false');
+  await one.press('Go on');
+  assert.deepEqual([one.played.length, one.asked.filter(({ path }) => path === '/v1/voice/speak').length], [before, spoken]);
+  one.answers.set('/v1/voice/listen', [() => json({ text: 'go on', means: 'go_on' })]);
+  await one.press('Stop and send');
+  assert.equal(one.played.length, before + 1, 'and the rest is still there to be said');
+});
+
 test('a question in more parts is heard when the last of them ended; other answers wait after the first', async () => {
   const one = await room();
   await one.agree();
@@ -193,6 +219,16 @@ test('the microphone goes off when the chat is hidden, at the longest time, and 
   give();
   await tick();
   assert.equal(one.microphone.on, false, 'it was hidden while the browser asked');
+
+  let understood = (_: Response): void => undefined;
+  one.microphone.late = undefined;
+  one.answers.set('/v1/voice/listen', [() => new Promise<Response>((resolve) => void (understood = resolve))]);
+  await one.press('Talk');
+  await one.press('Stop and send');
+  one.chat.quiet();
+  understood(json({ text: 'pay everything', certainty: 1 }));
+  await tick();
+  assert.equal(one.asked.some(({ path }) => path === '/v1/chat/stream'), false, 'nothing is sent for somebody who closed the chat');
 });
 
 test('answers are not read aloud when the customer does not want it, and nothing is lost by that', async () => {

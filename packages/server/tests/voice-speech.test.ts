@@ -1,9 +1,12 @@
 /** The parts of the voice that need no server: the sound as bytes, what a provider says of its certainty, and the operator's setting. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cryptoRegistry } from '@ameen/kernel';
+import { cryptoRegistry, tenantScope, type SpeechPort } from '@ameen/kernel';
+import type { Visit } from '../src/http/enter.js';
 import { parseOperatorSettings } from '../src/settings.js';
 import { madeUpSound, saidIn } from '../src/voice/offline.js';
+import { createVoice, type VoiceDeps, type VoiceVisits } from '../src/voice/index.js';
+import { ONE_CUSTOMER_MINUTES, createMinutes } from '../src/voice/minutes.js';
 import { certaintyOf } from '../src/voice/over-http.js';
 import { speakersOf } from '../src/voice/speakers.js';
 import { makeWave, readWave, tone } from '../src/voice/wav.js';
@@ -14,7 +17,7 @@ test('a sound is read as one channel of 16 bits at 16 kHz, whole, and nothing el
   assert.deepEqual([wave?.seconds, wave?.silent, [...(wave?.beside.get('note') ?? [])]], [2, false, [1, 2, 3]]);
   assert.equal(readWave(makeWave(new Int16Array(1600)))?.silent, true);
   const changed = (at: number, value: number): Uint8Array => bytes.map((byte, index) => (index === at ? value : byte));
-  for (const [what, at, value] of [['two channels', 22, 2], ['8 bits', 34, 8], ['another rate', 25, 0x40], ['another coding', 20, 3], ['another size', 4, 0], ['another chunk length', 16, 200]] as const) assert.equal(readWave(changed(at, value)), undefined, what);
+  for (const [what, at, value] of [['another file', 3, 0x58], ['another kind of file', 8, 0x58], ['two channels', 22, 2], ['8 bits', 34, 8], ['another rate', 25, 0x40], ['another coding', 20, 3], ['another size', 4, 0], ['another chunk length', 16, 200]] as const) assert.equal(readWave(changed(at, value)), undefined, what);
   for (const cut of [0, 3, 11, 12, 19, 40, bytes.byteLength - 1]) assert.equal(readWave(bytes.subarray(0, cut)), undefined, String(cut));
   // It stands somewhere in a larger buffer, as what is read from a request does.
   const inside = new Uint8Array(bytes.byteLength + 7);
@@ -51,4 +54,44 @@ test('the operator names providers, with a reference in place of a key; the offl
   const deps = { transport: async () => Promise.reject(new Error('no')), resolver: async () => [], secrets: { resolve: async () => Promise.reject(new Error('no')), forget: () => undefined }, crypto: cryptoRegistry };
   assert.deepEqual(speakersOf(read({ near: good }), { ...deps, production: true }).map(({ name }) => name), ['near']);
   assert.deepEqual(speakersOf([], { ...deps, production: false }).map(({ name }) => name), ['offline']);
+});
+
+/** Counts as the store does. */
+const counter = (): VoiceDeps['kv']['increment'] => {
+  const counts = new Map<string, number>();
+  return async (_scope, _namespace, name, by = 1) => {
+    counts.set(name, (counts.get(name) ?? 0) + by);
+    return counts.get(name) as number;
+  };
+};
+
+test('one customer has half an hour of a day, however much the tenant has, and the next day again', async () => {
+  let now = 0;
+  const limits: string[] = [];
+  const scope = tenantScope('demo-shop');
+  const { take } = createMinutes({ kv: { increment: counter() }, crypto: cryptoRegistry, now: () => now, onLimit: ({ tenantId }) => void limits.push(tenantId) });
+  await take(scope, 'customer:1', ONE_CUSTOMER_MINUTES * 60, 1000);
+  for (let time = 0; time < 2; time += 1) await assert.rejects(take(scope, 'customer:1', 1, 1000), { status: 429 });
+  assert.deepEqual(limits, ['demo-shop'], 'told once');
+  await take(scope, 'customer:2', 60, 1000);
+  now = 86_400_000;
+  await take(scope, 'customer:1', 60, 1000);
+});
+
+test('of a provider that fails nothing it was given is in the log, and a certainty it does not promise is not taken', async () => {
+  const logged: unknown[] = [];
+  let hear: SpeechPort['hear'] = async () => ({ text: 'yes', certainty: 1 });
+  const port: SpeechPort = { features: { hears: true, speaks: true, certainty: false }, hear: (...asked) => hear(...asked), speak: async () => ({ type: 'audio/wav', bytes: new Uint8Array() }) };
+  const kept = { version: 1, value: { provider: 'near', minutesPerDay: 60, on: true, changedAt: '' } };
+  const voice = createVoice({
+    speakers: [{ name: 'near', inside: true, port }],
+    kv: { get: async () => kept, increment: counter() }, crypto: cryptoRegistry, clock: { now: () => 0 }, log: (...entry: unknown[]) => void logged.push(entry), requiredConsent: [], mayCallModel: async () => true,
+  } as unknown as VoiceDeps).forVisits({ sessions: { check: async () => undefined, agreed: async () => true }, localeOf: () => 'en', onLimit: () => undefined } as unknown as VoiceVisits);
+  const visit = { scope: tenantScope('demo-shop'), address: '192.0.2.1', principal: { kind: 'customer', id: 'anonymous', authLevel: 'anonymous' } } as unknown as Visit;
+  const body = { sessionId: `s_${'a'.repeat(43)}`, sound: Buffer.from(makeWave(tone(1))).toString('base64') };
+  assert.deepEqual(await voice.listen(visit, body), { text: 'yes' }, 'so it can never be a yes');
+  hear = async () => Promise.reject(new Error('could not read: my card is 4111'));
+  await assert.rejects(voice.listen(visit, body));
+  assert.equal(logged.length, 1);
+  assert.equal(JSON.stringify(logged).includes('4111'), false);
 });

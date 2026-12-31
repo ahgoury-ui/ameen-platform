@@ -138,7 +138,7 @@ export class Voice {
     this.#talk.setAttribute('aria-pressed', String(this.#state === 'on'));
     this.#talk.disabled = this.#state === 'hearing' || (this.#busy && this.#state !== 'on');
     this.#more.textContent = texts.goOn;
-    this.#more.setAttribute('data-shown', String(this.#rest !== undefined && !this.#talking));
+    this.#more.setAttribute('data-shown', String(this.#rest !== undefined && !this.#talking && this.#state === 'idle'));
     this.#aloud.textContent = this.#speaks ? texts.quiet : texts.aloud;
     this.#aloud.setAttribute('data-shown', String(this.#agreed));
     this.#says.textContent = this.#state === 'on' ? texts.micOn : this.#state === 'hearing' ? `${texts.hearing}…` : this.#talking ? `${texts.speaking}…` : '';
@@ -231,7 +231,8 @@ export class Voice {
 
   async #goOn(): Promise<void> {
     const rest = this.#rest;
-    if (!rest) return;
+    // What is left stays there while somebody speaks.
+    if (!rest || this.#state !== 'idle') return;
     this.#hush();
     await this.#play([rest], undefined);
   }

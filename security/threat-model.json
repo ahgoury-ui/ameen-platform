@@ -1795,6 +1795,10 @@
       "tests": [
         {
           "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "the question of a run stays open after two unclear answers, but no yes by voice is taken any more: a press is"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
           "name": "a write the runtime shows: a plain yes after the question was spoken to its end carries it out, once"
         },
         {
@@ -2235,6 +2239,10 @@
         "LLM02:2026"
       ],
       "tests": [
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "the agreement holds for as long as the session, and an erasure in the moment of agreeing leaves nothing of it"
+        },
         {
           "file": "tools/tests/voice-api.test.ts",
           "name": "nobody can speak before the tenant turned it on, and the page then has no microphone"

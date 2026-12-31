@@ -157,7 +157,8 @@ test('what is no sound of this form, too long or silent goes to nobody', async (
   assert.equal(await listen(Buffer.from('not a sound at all').toString('base64')), 400);
   assert.equal(await listen('%%%%'), 400);
   assert.equal(await listen(soundOf({ text: 'hello' }, 32)), 413);
-  assert.equal(await listen('A'.repeat(1_500_000)), 413, 'refused by its size before it is read');
+  // Only said to be so long: whoever sends all of it may find the line cut before the answer is read.
+  assert.equal((await world.call(SHOP, '/v1/voice/listen', { body: { sound: 'AAAA' }, headers: { 'content-length': '1500000' } })).status, 413, 'refused by its size before it is read');
   const silent = Buffer.from(good);
   silent.fill(0, good.indexOf('data') + 8);
   assert.deepEqual((await post('/v1/voice/listen', { sound: silent.toString('base64') })).json, { text: '' }, 'the provider would have heard “hello”');

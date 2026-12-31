@@ -4,7 +4,7 @@
  * secret. A session that does not exist, has ended or is somebody else's is answered in the same
  * words, so that an id tells nothing.
  */
-import { ErrorCodes, PlatformError, createPersonIndex, isPlatformError, type CryptoRegistry, type DataSubjectSource, type ErasurePort, type JsonObject, type JsonValue, type Principal, type StoragePort, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createPersonIndex, isPlatformError, type CryptoRegistry, type DataSubjectSource, type ErasurePort, type JsonObject, type JsonValue, type KeyValueStore, type Principal, type StoragePort, type TenantScope } from '@ameen/kernel';
 
 const NAMESPACE = 'server.sessions';
 const PERSON_SESSIONS = 'server.person_sessions';
@@ -28,6 +28,39 @@ export interface SessionsOptions {
   readonly now: () => number;
   /** Told of a session that was asked for by somebody it does not belong to. */
   readonly onForeign: (scope: TenantScope) => void;
+}
+
+interface Writing {
+  readonly kv: KeyValueStore;
+  readonly digest: (value: string) => string;
+  readonly check: Sessions['check'];
+  readonly write: (scope: TenantScope, key: string, principal: Principal, ifVersion: number, voice?: JsonValue) => Promise<void>;
+  readonly forget: (scope: TenantScope, key: string, principal: Principal) => Promise<void>;
+  readonly now: () => number;
+}
+
+/** To which notice on speaking somebody agreed. It is kept with the session and goes with it. */
+function agreements({ kv, digest, check, write, forget, now }: Writing): Pick<Sessions, 'agree' | 'agreed'> {
+  return {
+    async agree(scope, sessionId, principal, notice) {
+      const key = digest(sessionId);
+      for (;;) {
+        await check(scope, sessionId, principal);
+        const entry = await kv.get<JsonObject>(scope, NAMESPACE, key);
+        try {
+          // Over the session that was read, and never as a new one: one that was erased meanwhile stays erased.
+          if (entry) return await write(scope, key, principal, entry.version, { notice, at: now() });
+        } catch (error) {
+          if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT) throw error;
+          if ((await kv.get(scope, NAMESPACE, key)) === undefined) await forget(scope, key, principal);
+        }
+      }
+    },
+    async agreed(scope, sessionId, notice) {
+      const voice = (await kv.get<JsonObject>(scope, NAMESPACE, digest(sessionId)))?.value['voice'];
+      return (voice as JsonObject | undefined)?.['notice'] === notice;
+    },
+  };
 }
 
 export function createSessions({ storage, crypto, erasures, now, onForeign }: SessionsOptions): Sessions {
@@ -74,24 +107,7 @@ export function createSessions({ storage, crypto, erasures, now, onForeign }: Se
       });
       return id;
     },
-    async agree(scope, sessionId, principal, notice) {
-      const key = digest(sessionId);
-      for (;;) {
-        await check(scope, sessionId, principal);
-        const entry = await storage.kv.get<JsonObject>(scope, NAMESPACE, key);
-        try {
-          // Over the session that was read, and never as a new one: one that was erased meanwhile stays erased.
-          if (entry) return await write(scope, key, principal, entry.version, { notice, at: now() });
-        } catch (error) {
-          if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT) throw error;
-          if ((await storage.kv.get(scope, NAMESPACE, key)) === undefined) await forget(scope, key, principal);
-        }
-      }
-    },
-    async agreed(scope, sessionId, notice) {
-      const voice = (await storage.kv.get<JsonObject>(scope, NAMESPACE, digest(sessionId)))?.value['voice'];
-      return (voice as JsonObject | undefined)?.['notice'] === notice;
-    },
+    ...agreements({ kv: storage.kv, digest, check, write, forget, now }),
   };
 }
 

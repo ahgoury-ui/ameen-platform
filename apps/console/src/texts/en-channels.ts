@@ -1,4 +1,4 @@
-/** Texts of the view of the WhatsApp channel. */
+/** Texts of the views of the channels through another company. */
 export const enChannels = {
   's.whatsapp': 'WhatsApp', 'i.whatsapp': 'Customers write from WhatsApp and are answered by the same assistant, under the same rules. It is off until two people have decided it.',
   's.whatsappChannel': 'Channel', 'h.whatsappChannel': 'The provider of WhatsApp brings what customers write to the address below, and signs it.',
@@ -11,4 +11,10 @@ export const enChannels = {
   'l.appSecretRef': 'Where the app secret lies', 'h.appSecretRef': 'The secret with which the provider signs what it brings.',
   'l.accessTokenRef': 'Where the access token lies', 'h.accessTokenRef': 'The token with which answers are sent.',
   'l.telephone': 'Telephone number', 'h.telephone': 'With the code of its country, in digits.',
+  's.voice': 'Voice', 'i.voice': 'Customers speak in the chat of your site and hear the answers. What they say is answered like a written message, under the same rules. It is off until two people have decided it.',
+  's.voiceChannel': 'Speaking and listening', 'h.voiceChannel': 'A speech provider that the operator has set up makes text of what is said, and sound of the answers. It decides nothing.',
+  'a.setVoice': 'Ask for the voice', 'h.setVoice': 'A second person decides, who is responsible for privacy, and approves the words below.',
+  'a.voiceOff': 'Turn it off now', 'h.voiceOff': 'At once, without a second person. Nothing more is heard or spoken, and customers go on in writing. To turn it on again takes two people.',
+  'l.speechProvider': 'Speech provider', 'h.speechProvider': 'One of the names listed on this page. “offline” is for trying it out and understands no real voice.',
+  'l.speechChoices': 'Providers that may have your data', 'l.minutesPerDay': 'Minutes a day', 'h.minutesPerDay': 'Heard and spoken, for all customers together. When they are used up, customers go on in writing until the next day.',
 } as const;

@@ -8,7 +8,7 @@ import { KEEPS } from '@ameen/agent-runtime';
 import { ErrorCodes, PlatformError, canonicalJson, type JsonObject, type JsonValue, type TenantScope } from '@ameen/kernel';
 import type { TenantModelSettings } from '@ameen/model-gateway';
 import type { ChangeKind } from '@ameen/policy';
-import type { ControlPlaneDeps } from './deps.js';
+import type { ChannelPort, ControlPlaneDeps } from './deps.js';
 import { invalid } from './input.js';
 
 export const CONSENT_KIND = 'consent.version.activate';
@@ -16,6 +16,7 @@ export const RETENTION_KIND = 'retention.schedule.set';
 export const SECURITY_EXPORT_KIND = 'security.export.set';
 export const HANDOFF_KIND = 'runtime.handoff.set';
 export const WHATSAPP_KIND = 'channel.whatsapp.set';
+export const VOICE_KIND = 'channel.voice.set';
 export const MODELS_KIND = 'model.settings.loosen';
 
 /** Terms a pack asks for that are the least: records are kept at least as long. All others are the most. */
@@ -138,26 +139,26 @@ function handoffKind({ runtime: { handoff } }: ControlPlaneDeps): ChangeKind {
   };
 }
 
-/** The channel through another company. The payload says in words what passes through it, and whoever is responsible for privacy approves exactly those. */
-function whatsappKind({ whatsapp }: ControlPlaneDeps): ChangeKind {
+/** A channel through another company. The payload says in words what passes through it, and whoever is responsible for privacy approves exactly those. */
+function channelKind(kind: string, subject: string, channel: ChannelPort): ChangeKind {
   const read = (scope: TenantScope, payload: JsonObject) => {
     only(payload, 'settings', 'replaces', 'passes');
     const { replaces, passes } = payload;
-    if (!Number.isSafeInteger(replaces) || canonicalJson(passes as JsonValue) !== canonicalJson({ ...whatsapp.passes })) throw invalid('this is not a change of this kind');
-    return { settings: whatsapp.settings.check(scope, payload['settings']), replaces: replaces as number };
+    if (!Number.isSafeInteger(replaces) || canonicalJson(passes as JsonValue) !== canonicalJson({ ...channel.passes })) throw invalid('this is not a change of this kind');
+    return { settings: channel.settings.check(scope, payload['settings']), replaces: replaces as number };
   };
   return {
-    kind: WHATSAPP_KIND, proposePermission: 'tenant.manage', approvePermission: 'privacy.manage', breakGlass: false,
-    subjectOf: () => 'settings:whatsapp',
+    kind, proposePermission: 'tenant.manage', approvePermission: 'privacy.manage', breakGlass: false,
+    subjectOf: () => subject,
     permits: async (scope, _who, payload) => void read(scope, payload),
     async apply(scope, { payload, appliedBy, id }) {
       const { settings, replaces } = read(scope, payload);
-      await whatsapp.settings.set(scope, settings, { actor: appliedBy, changeId: id, replaces });
+      await channel.settings.set(scope, settings, { actor: appliedBy, changeId: id, replaces });
     },
   };
 }
 
-export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps), whatsappKind(deps)];
+export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps), channelKind(WHATSAPP_KIND, 'settings:whatsapp', deps.whatsapp), channelKind(VOICE_KIND, 'settings:voice', deps.voice)];
 
 /** How a person is named where their identifier must not stand. */
 export const personDigest = async (deps: Pick<ControlPlaneDeps, 'trust'>, scope: TenantScope, subjectId: string): Promise<string> => {

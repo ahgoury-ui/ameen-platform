@@ -1,4 +1,4 @@
-/** The channel by which customers write from WhatsApp: whether it is on, what passes through its provider, and the way to turn it on and off. */
+/** The channels through another company, WhatsApp and the voice: whether each is on, what passes through its provider, and the way to turn it on and off. */
 import { REASON, col, get, type Field, type Screen } from '../definition.js';
 import type { TextKey } from '../texts/en.js';
 
@@ -25,6 +25,25 @@ export const channelScreens: readonly Screen[] = [
       {
         kind: 'ask', id: 'number', title: 's.whatsappNumber', hint: 'h.whatsappNumber',
         actions: [{ id: 'find', method: 'POST', path: '/whatsapp/number', title: 'a.lookup', answer: 'show', fields: [{ name: 'number', label: 'l.telephone', kind: 'text', hint: 'h.telephone' }] }],
+      },
+    ],
+  },
+  {
+    id: 'voice', level: 'tenant', group: 'access', title: 's.voice', intro: 'i.voice',
+    blocks: [
+      {
+        kind: 'facts', id: 'voice', title: 's.voiceChannel', hint: 'h.voiceChannel', read: get('/voice'),
+        facts: [col('l.isOn', 'on', 'flag'), col('l.speechProvider', 'settings.provider', 'code'), col('l.minutesPerDay', 'settings.minutesPerDay', 'count'), col('l.speechChoices', 'choices', 'list'), col('l.passes', 'passes', 'title')],
+        actions: [
+          {
+            id: 'set', method: 'POST', path: '/voice/changes', title: 'a.setVoice', hint: 'h.setVoice', shows: [col('l.passes', 'passes', 'title')], fixed: { version: '$version' },
+            fields: [
+              { name: 'provider', label: 'l.speechProvider', kind: 'text', hint: 'h.speechProvider', from: 'settings.provider' },
+              { name: 'minutesPerDay', label: 'l.minutesPerDay', kind: 'number', hint: 'h.minutesPerDay', from: 'settings.minutesPerDay' }, REASON,
+            ],
+          },
+          { id: 'off', method: 'POST', path: '/voice/off', title: 'a.voiceOff', hint: 'h.voiceOff', grave: true, when: ({ on }) => on === true, fields: [REASON] },
+        ],
       },
     ],
   },

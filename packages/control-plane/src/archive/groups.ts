@@ -11,7 +11,7 @@ const TAKEN: readonly string[] = [
   'identity.agents', 'identity.api-key-use', 'identity.assignments', 'identity.exchanges', 'identity.hosts', 'identity.issuers', 'identity.issuer-slots', 'identity.settings',
   'knowledge.answers', 'knowledge.sources', 'model.budget', 'model.settings', 'model.usage',
   'packs.overlays', 'packs.overlays.drafts', 'policy.active', 'policy.break-glass', 'policy.changes', 'policy.facts', 'policy.rule-sets',
-  'runtime.cases', 'runtime.handoff', 'runtime.runs', 'runtime.switches', 'server.security_export', 'server.settings', 'server.whatsapp',
+  'runtime.cases', 'runtime.handoff', 'runtime.runs', 'runtime.switches', 'server.security_export', 'server.settings', 'server.voice', 'server.whatsapp',
   'trust.consent.active', 'trust.consent.records', 'trust.consent.versions', 'trust.requests',
 ];
 

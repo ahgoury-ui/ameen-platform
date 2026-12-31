@@ -29,7 +29,7 @@ A period is a calendar month in UTC, by the time the ledger recorded an entry.
 
 ### The time of a call
 
-`call.time.used` says how long a call has come to, `{ call, from, ms }`: `ms` is the whole time so far, and `from` what the ledger had before. It is written before the step is taken, and at the end of the call. A step that comes twice, a second end, and two servers at either write the same total again, and that adds nothing. An entry that could not be written is made up for by the next one; only the last of a call has none after it, and what it would have said is free.
+`call.time.used` says how long a call has come to, `{ call, from, ms }`: `ms` is the whole time so far, and `from` what the ledger had before. It is written before the step is taken, and at the end of the call. A step that comes twice, a second end, and two servers at either may each write an entry; the count takes only what goes beyond the longest it has, so nothing is there twice. An entry that could not be written is made up for by the next one; only the last of a call has none after it, and what it would have said is free.
 
 - **Our own clock measures, and nothing the provider says.** Its message that a call is over is taken for that, whoever's call it is by the signature; the length, the times and the price in it are not read.
 - **A call of which nobody says that it ended** counts up to the last thing its caller brought. News that comes late adds at most five minutes.

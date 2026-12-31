@@ -53,10 +53,11 @@ Hearing and speaking are the work of models. So nobody can call where the autono
 
 - First who answers, in the words of the tenant's pack, what happens to what they say, and **"if you agree, press 1"**; with two languages, 2 for the other one. Nothing is listened to before.
 - 0 asks for a person, `*` says the last thing again, 9 tells how to sign in. While something is asked, 1 is yes and 2 is no.
-- What is theirs, they get after signing in with the 8 digits of the site: good for five minutes and one call. **The number they call from is worth nothing**, because it can be forged. The sign-in ends with the call, or with that of the site.
+- What is theirs, they get after pressing 9 and then the 8 digits of the site: good for five minutes and one call. Eight digits without the 9 before are not taken, so an order number is no try to sign in. **The number they call from is worth nothing**, because it can be forged. The sign-in ends with the call, or with that of the site.
 - They may read what they may read on the site: documents for members are answered from for a member.
 - What needs a fresh proof on the site, or the customer's own token at your system, is not done in a call.
 - Before a change the whole question is said, with its values, and cannot be interrupted. A hum, a yes that was heard badly, and silence are no yes.
+- Whoever asked for a person before they signed in hears that this request is closed, and asks again. Nobody at the desk answers into nothing.
 - Whoever asks for a person is told that nobody can put them through or call back. They can stay on the line, and what staff write is read out to them. Whoever has signed in finds it on the site afterwards too.
 - When something takes long, they hear that it is worked on. After a minute they are told that it is not known how it ended, and where to look: never that nothing was done.
 
@@ -69,8 +70,9 @@ Hearing and speaking are the work of models. So nobody can call where the autono
 | a tenant | the minutes it set, for all calls of a day (UTC) together |
 | an answer at once | about 600 letters, some forty seconds; "go on" for more |
 | silence | three times in a row, then goodbye. Longer for somebody who fetches the digits, and for somebody who waits for a person |
+| the next digit, while they copy them | 10 seconds; a part of the digits is asked for again and not counted |
 | wrong digits | 5 in a call; 30 in an hour at one tenant, then nobody signs in by digits for the rest of it |
-| requests with a wrong signature from one address | 20 a minute at one tenant and node; then 429 |
+| requests from one address that are refused before a good signature (none, a wrong one, too large, not a POST) | 20 a minute at one tenant and node; then 429 |
 
 The limits of the provider were looked up on 2026-12-31 in its public documentation. They stand in one file, `packages/channels/src/call/line.ts`. Look there again before you go live and once or twice a year.
 
@@ -81,7 +83,7 @@ The limits of the provider were looked up on 2026-12-31 in its public documentat
 | What you see | Look at |
 |---|---|
 | The provider says it gets 404 | Is the channel on, is the host name the tenant's? What is off answers like a host nobody has |
-| It gets 405 | The method of the address is GET. Set it to POST |
+| It gets 405, and **Audit** has `call.request.refused` with `method_not_allowed` | The method of the address is GET. Set it to POST |
 | Callers hear nothing, and **Audit** has `call.request.refused` with `signature` or `no_signature` | The secret is not the one of this account, or signed webhooks are off |
 | The same with `time` | The clock of the server is wrong by more than five minutes |
 | The same with `number_of_another` | The number in the setting is not the one that was called |

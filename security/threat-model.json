@@ -1915,6 +1915,18 @@
         {
           "file": "packages/server/tests/call-parts.test.ts",
           "name": "before a question nothing can be interrupted, what a person wrote neither: whoever spoke over it would not have heard what they agree to"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "a store that is too busy is no erasure: the call is still there, and the step is done when it is brought again"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "what a person wrote and what the tenant tells first are said in parts that the line takes, with nothing left out"
+        },
+        {
+          "file": "tools/tests/call-people.test.ts",
+          "name": "a long message of a member of staff is said to its end, in as many parts as it needs"
         }
       ],
       "limits": "The certainty of what was heard is the provider's. What the provider has been given to say is said to its end, some forty seconds at most, also after a stop."
@@ -2502,6 +2514,10 @@
         {
           "file": "tools/tests/call-admin.test.ts",
           "name": "nobody can call until two people decided it, on exactly the words that say what passes through the provider; one turns it off at once"
+        },
+        {
+          "file": "tools/tests/call-requests.test.ts",
+          "name": "the signature comes before the number of the step, and whatever is refused before a good signature counts against the address, also a body that is too large"
         }
       ],
       "limits": "Only the body is signed: the number of the step stands in the address, and TLS alone keeps a request from being read on its way. The provider hears the whole call and is held to its agreement with the tenant. Never tried on a real line."
@@ -2590,6 +2606,30 @@
         {
           "file": "packages/server/tests/call-parts.test.ts",
           "name": "an erasure that begins while a step is worked on ends the call, also before it has reached the call, and the answer is told to nobody"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "of two servers that take the step with the digits at the same moment neither says that they are wrong, whichever is the first to write; one sign-in is one record"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "a sign-in is on record before anything is done for whoever signed in, also when the server stopped in between; wrong digits are counted once for a step"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "keys that nobody asked for are no try to sign in: they are not counted, not kept and not answered as a request, and whoever wants to sign in says so first"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "whoever copies the digits has ten seconds for the next one, and a part of them is neither a message nor a try"
+        },
+        {
+          "file": "tools/tests/call-people.test.ts",
+          "name": "what somebody unknown asked a person for is closed when they sign in, for the desk too, and that is said; what a person wrote before is still read"
+        },
+        {
+          "file": "tools/tests/call-model.test.ts",
+          "name": "the name of a caller who has signed in does not reach a model outside, and once their sign-in is over no model is asked"
         }
       ],
       "limits": "Whoever is talked into telling the digits signs a stranger in. The digits never give the level of a fresh proof."

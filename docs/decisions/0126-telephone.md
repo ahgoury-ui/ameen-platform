@@ -28,7 +28,8 @@ Vonage's Voice API, because its requests carry a signature with SHA-256 over the
 
 | Of the provider | What follows |
 | --- | --- |
-| 1,500 characters to say in one action | a part of an answer has 600 |
+| 1,500 characters to say in one action | everything that is said is divided into parts of 600, also what a member of staff wrote and what the tenant tells first. Something longer that reached the line would be an error there and never cut |
+| 10 seconds between two keys at most | 3 between the keys of anything else, and 10 while somebody copies the digits of the site |
 | words that may be interrupted, or not | an answer may be, a question may not |
 | each result with a certainty from 0 to 1 | goes into the turn as `heard` |
 | it asks within 5 seconds, and 10 for a step; tries twice; then its fallback; then goes on with what it was given | an answer after 2.5 seconds at most; and behind each "listen" stands "ask us again" for the case that nobody could be reached |
@@ -39,8 +40,9 @@ Vonage's Voice API, because its requests carry a signature with SHA-256 over the
 `POST /v1/calls/answer`, `/v1/calls/step`, `/v1/calls/event`, at the tenant's own host. In this order:
 
 1. **The host says which tenant.** Where calls are off, the answer is the one of a host nobody has, before a byte of the body is read, and an address that keeps asking is no longer listened to.
-2. **The size** (64 KB), **the signature**, its time (5 minutes at most) and the digest of the body, all demanded. After 20 failures in a minute from one address, 429 and no record.
-3. **The number that was called must be the tenant's**: the secret of the provider belongs to an account, which may have other numbers.
+2. **The method and the size** (64 KB), **the signature**, its time (5 minutes at most) and the digest of the body, all demanded. Whatever is refused up to here is on record and counts against the address, because nobody has shown yet that they are the provider. After 20 of them in a minute, 429 and no record.
+3. Only then is the rest looked at: the number of the step in the address, and what the body says.
+4. **The number that was called must be the tenant's**: the secret of the provider belongs to an account, which may have other numbers.
 
 **Each step has a number.** The script of step 7 says that what comes next is step 8. A call waits for exactly one. So a request that comes twice gets the same script again, one from earlier gets nothing done, and the key of the turn is made of the call and the number. What the caller said is written down before its turn begins. Hence:
 
@@ -63,10 +65,16 @@ To sign in, the caller opens the tenant's site, signs in there as always, presse
 | 5 minutes, once, and a new one voids the old | |
 | The page says: only for a call you made yourself; none of our staff asks for them | **What remains**: whoever is talked into reading them out has signed a stranger in, as with any code. So it gives `authenticated` at most and never the level of a fresh proof (`step_up`), whatever the site had |
 | 5 tries in a call; after 30 wrong ones in an hour at one tenant, none is taken for the rest of it, on record | 8 digits can be guessed by many calls. Refusing all of them for an hour is the lesser harm: the site goes on |
+| Only after they pressed 9, or were told how to sign in because this tenant talks to nobody it does not know | Eight keys that nobody asked for may be an order number. They are no try, so honest callers cannot close the sign-in for all others, and whoever guesses has the same 5 and 30 tries as before. What was pressed is not taken for a message either, because it may be the digits all the same: the caller hears to press 9 first, or to say what the number is for. Asked for a value, they are the value |
+| 10 seconds for the next digit, and a part of them is no message | People copy them from another screen. Fewer than 8 are not counted and not kept, and are asked for again |
 | Only by keys, never spoken | a room hears them, and a transcript would have them |
 | Until the call ends or the token of the site does. A call has one owner: with somebody signed in, digits are only digits | |
 
 The conversation begins anew at the sign-in. The labels by which a customer reads more documents than others go along, so a member hears what a member reads on the site. The token stays at the site, so an action that needs the customer's own token stays refused, as in 0124.
+
+**What an unknown caller had asked a person for is closed at the sign-in**, for the desk as well, and the caller hears it and can ask again. The case stands under the conversation of somebody unknown. To carry it over would give a customer the request, and the answer, of whoever spoke before; to leave it open would let a member of staff write to nobody. What a person had written until then is read out first. Where it cannot be closed, as when the store fails in the middle, the caller hears that it does not go on here.
+
+**On record.** The sign-in is written into the call first, with a note that the ledger does not have it yet. The server that took the step then writes the one record and removes the note. Whoever goes on with the call sees to that note before anything is done for the customer: it waits ten seconds for the other server, and then writes the record itself. So of two servers on one step there is one record. A server that stops between the record and the removal of the note leaves two. There is none where a server stops right after the sign-in, and neither a further step nor the news that the call ended ever arrives; then nothing was done for that customer.
 
 Whoever was told how to sign in is given about four minutes of silence for it; a few seconds would end the call of everybody who has to find their computer first.
 
@@ -76,7 +84,7 @@ Whoever was told how to sign in is given about four minutes of silence for it; a
 
 ## The first words
 
-An automated assistant answers, in the tenant's words; what is said is made into text by the telephone provider; no sound is kept by us; **"if you agree, press 1"** (for a tenant with two languages: 1 for the one, 2 for the other, each said in its own). Until a key is pressed nothing is listened to: consent to being transcribed cannot be given by being transcribed. Without a key it is said once more, and then the call ends. The agreement is on record, under a digest of the call. A caller who signs in must have given the consents the tenant demands; they give them on the site, and without them are not signed in.
+An automated assistant answers, in the tenant's words; what is said is made into text by the telephone provider; no sound is kept by us; **"if you agree, press 1"** (for a tenant with two languages: 1 for the one, 2 for the other, each said in its own). Until a key is pressed nothing is listened to: consent to being transcribed cannot be given by being transcribed. Words that came all the same would not even be written down. Without a key it is said once more, and then the call ends. The agreement is on record, under a digest of the call. A caller who signs in must have given the consents the tenant demands; they give them on the site, and without them are not signed in.
 
 ## Keys
 
@@ -85,7 +93,8 @@ An automated assistant answers, in the tenant's words; what is said is made into
 | 1 and 2, while a question for a yes is open | yes and no: a tap, bound to the question of this very step |
 | 0 | asks for a person, as the words would |
 | `*` | says the last thing again |
-| 8 digits, by somebody who has not signed in | the digits of the site |
+| 9 | how to sign in; from then on 8 digits are those of the site |
+| 8 digits that nobody asked for, by somebody who has not signed in | nothing is done with them, and the caller hears why |
 | any others | what they are: an order number, an amount. Keys are certain, so nothing is read back as heard |
 
 A spoken yes follows 0125 whole. A question is played without interruption, so listening begins after its end; that is what tells the engine so.
@@ -96,7 +105,7 @@ Silence is no answer. An open question is said again after it, and a long answer
 
 ## A person
 
-There is no transfer in this version: it would need numbers, hours, and an answer to what is said when nobody picks up, and what a person hears of the conversation first. What there is ([0123](0123-a-person-takes-over.md)): the request is opened, and whoever takes it writes. **In a call their words are read out**, after "A member of staff writes", because the caller has no screen; 0125 does not do that in the chat, which has one. The caller is told honestly: they can stay on the line; who has signed in finds the answer on the site; who has not gets it in this call or not at all, and nobody calls back.
+There is no transfer in this version: it would need numbers, hours, and an answer to what is said when nobody picks up, and what a person hears of the conversation first. What there is ([0123](0123-a-person-takes-over.md)): the request is opened, and whoever takes it writes. **In a call their words are read out**, after "A member of staff writes", because the caller has no screen; 0125 does not do that in the chat, which has one. A long message is read in several parts and to its end. The caller is told honestly: they can stay on the line; who has signed in finds the answer on the site; who has not gets it in this call or not at all, and nobody calls back.
 
 ## What is kept
 
@@ -107,7 +116,7 @@ There is no transfer in this version: it would need numbers, hours, and an answe
 | `server.calls.codes` | whose the 8 digits are, under a keyed digest of them, sealed | 5 minutes |
 | `server.calls.linked` | in which calls a customer signed in, and which digits are theirs, as digests | an hour longer than either |
 
-The turns are kept as those of the web are. An erasure ends the sign-in in a running call: the record goes, and the call ends with a sentence. 
+The turns are kept as those of the web are. An erasure ends the sign-in in a running call: the record goes, and the call ends with a sentence. Only the answer of the erasure itself does that. That others were quicker in the store is tried again.
 
 ## The setting
 

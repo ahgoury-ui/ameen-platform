@@ -96,7 +96,7 @@ Under **Rules**, "Write rules" starts from the rules in force. Each rule and eac
 2. "Store these rules", then ask for them to be put in force.
 3. The second person sees the effect with the change. Where nobody made it, or the rules in force are others by now, they make it there: without it an approval is refused.
 
-`POST /policies/effect` takes `{ "content": …, "days": 30 }` and `POST /changes/:id/effect` takes `{ "days": 30 }`; both need `policy.propose` or `policy.approve`. `GET /changes/:id` says `effect.state`: `made`, `missing` or `no_history`.
+`POST /policies/effect` takes `{ "content": …, "days": 30 }` and `POST /changes/:id/effect` takes `{ "days": 30 }`; both need `policy.propose` or `policy.approve`. `GET /changes/:id` says `effect.state`: `made`, `missing`, `no_history` or `not_known`: the view looked only a short way back, and the approval will look further.
 
 ## A change that two people make
 

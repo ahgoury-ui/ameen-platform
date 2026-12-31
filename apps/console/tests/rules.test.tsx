@@ -78,6 +78,7 @@ for (const language of LANGUAGES) {
     assert.ok(has(view({ state: 'missing' }), texts['q.missing']) && view({ state: 'missing' }).includes(`>${texts['q.make']}</button>`));
     assert.ok(!view({ state: 'missing' }, false).includes(`>${texts['q.make']}</button>`), 'who may not make it has no button for it');
     assert.ok(has(view({ state: 'no_history' }), texts['q.noHistory']));
+    assert.ok(has(view({ state: 'not_known' }), texts['q.notKnown']) && view({ state: 'not_known' }).includes(`>${texts['q.make']}</button>`), 'nothing is claimed, and an effect can be made');
     assert.ok(view({ state: 'made', effect: EFFECT as unknown as Json }).includes(texts['q.whatDiffers']));
     assert.ok(!view(undefined).includes(texts['q.effect']), 'a change without rules says nothing of it');
     assert.equal(effectState({ effect: { state: 'made', effect: { requests: 'many' } } }), undefined);
@@ -116,6 +117,10 @@ test('beside what is typed, what was there stays as it was, an empty text and a 
   assert.deepEqual(valueOf('args.note', 'in', '\nnone\nother', ['', 'none']), ['', 'none', 'other']);
   assert.deepEqual(valueOf('args.note', 'in', '\nnone\n', ['', 'none']), ['', 'none'], 'a line that was only begun is nothing');
   assert.deepEqual(valueOf('args.note', 'in', 'none', ['', 'none']), ['none'], 'who takes the empty line out takes the empty text out');
+  assert.deepEqual(valueOf('args.note', 'in', 'two\nlines\ntwo\nnew', ['two\nlines', 'two']), ['two\nlines', 'two', 'new'], 'a value with a line break is one value');
+  assert.deepEqual(valueOf('args.note', 'in', 'two\nlines', ['two', 'two\nlines']), ['two\nlines'], 'one that was taken out does not come back as the first line of another');
+  assert.deepEqual(valueOf('args.note', 'in', 'two\nlines\ntwo\nlines', ['two', 'lines', 'two\nlines']), ['two', 'lines', 'two\nlines'], 'and what nobody touched stays as it was');
+  assert.deepEqual(valueOf('args.note', 'in', 'two\nline', ['two\nlines']), ['two', 'line'], 'and no longer that one when it was changed');
   assert.deepEqual(valueOf('args.gift', 'not_in', 'true\ntrue', ['true']), ['true', true]);
   assert.deepEqual(asked({ field: 'args.note', op: 'eq', value: '' }, { op: 'neq' }), { field: 'args.note', op: 'neq', value: '' });
 });

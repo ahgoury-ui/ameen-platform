@@ -53,6 +53,20 @@ test('without the signature of its very bytes nothing is looked at, kept or answ
   assert.equal((await reasons(world)).length, count);
 });
 
+test('the signature comes before the number of the step, and whatever is refused before a good signature counts against the address, also a body that is too large', async (t) => {
+  const world = await callWorld(t);
+  const body = incoming();
+  for (const path of ['/v1/calls/step', '/v1/calls/step?n=x']) assert.equal((await post(world, path, body)).status, 401, path);
+  assert.equal((await post(world, '/v1/calls/step', body, world.simulator.sign(body))).status, 400);
+  assert.deepEqual(await reasons(world), ['no_signature', 'no_signature']);
+  const large = 'x'.repeat(65 * 1024);
+  for (let tries = 2; tries < 20; tries += 1) assert.equal((await post(world, ANSWER, large)).status, 413);
+  assert.equal((await reasons(world)).at(-1), 'body_too_large');
+  assert.equal((await post(world, ANSWER, body, world.simulator.sign(body))).status, 429);
+  await world.later(60_000);
+  assert.equal((await post(world, ANSWER, body, world.simulator.sign(body))).status, 200);
+});
+
 test('a call to a number that is not the tenant\'s is refused and recorded, and what says no call is not read', async (t) => {
   const world = await callWorld(t);
   const signed = (path: string, body: string): Promise<Answer> => post(world, path, body, world.simulator.sign(body));

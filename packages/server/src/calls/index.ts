@@ -53,7 +53,8 @@ export interface Calls {
   readonly eventPath: string;
   /** Rejects with `unauthenticated` for what the provider did not sign, and with `forbidden` for a call to a number that is not the tenant's. `undefined`: there is nothing to do any more. */
   answer(scope: TenantScope, request: Incoming): Promise<JsonValue | undefined>;
-  step(scope: TenantScope, request: Incoming, step: number): Promise<JsonValue | undefined>;
+  /** `step` as the address has it. It is read when the signature is known to be good. */
+  step(scope: TenantScope, request: Incoming, step: string | null): Promise<JsonValue | undefined>;
   event(scope: TenantScope, request: Incoming): Promise<void>;
   /** The digits by which somebody who has signed in on the site signs in in a call. */
   offer(scope: TenantScope, who: Principal): Promise<{ readonly digits: string; readonly seconds: number }>;
@@ -144,8 +145,10 @@ export function createCalls(deps: CallsDeps): Calls {
       if (found.to !== number) throw refused('number_of_another');
       return written(await steps.begin(scope, found.call), found.call, request.host);
     },
-    async step(scope: TenantScope, request: Incoming, step: number) {
+    async step(scope: TenantScope, request: Incoming, given: string | null) {
       await signed(scope, request);
+      if (!/^[1-9]\d{0,5}$/.test(given ?? '')) throw unreadable();
+      const step = Number(given);
       const found = line.readStep(request.bytes);
       if (!found) throw unreadable();
       return written(await steps.step(scope, found.call, step, found.caught), found.call, request.host);

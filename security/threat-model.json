@@ -2799,7 +2799,7 @@
       "tests": [
         {
           "file": "tools/tests/usage-ledger.test.ts",
-          "name": "what customers did on three channels, with a stop in between, is what is shown, what is charged and what an exported ledger counts to"
+          "name": "what customers did on every channel, with a stop in between, is what is shown, what is charged and what an exported ledger counts to"
         },
         {
           "file": "packages/control-plane/tests/metering.test.ts",
@@ -2808,6 +2808,14 @@
         {
           "file": "packages/control-plane/tests/metering.test.ts",
           "name": "two servers close the same month and send the same invoice while customers go on"
+        },
+        {
+          "file": "tools/tests/usage-calls.test.ts",
+          "name": "a call of which nobody says that it ended counts up to the last thing the caller did, and never by what the provider says of its length"
+        },
+        {
+          "file": "tools/tests/usage-calls.test.ts",
+          "name": "of two servers at the same step, and at the same end, the time counts once"
         },
         {
           "file": "packages/control-plane/tests/metering.test.ts",
@@ -2835,6 +2843,10 @@
         {
           "file": "tools/tests/usage-limit.test.ts",
           "name": "a new request is turned away in words on every channel, a question that waits for a yes is answered, and it is free"
+        },
+        {
+          "file": "tools/tests/usage-calls.test.ts",
+          "name": "when the call minutes of a plan are used up no call is taken, and one that goes on ends after a sentence: not before a yes that is waited for, and not while a person is"
         },
         {
           "file": "tools/tests/usage-limit.test.ts",
@@ -2883,6 +2895,10 @@
         {
           "file": "packages/control-plane/tests/invoices.test.ts",
           "name": "one that never arrived is sent again under the same id"
+        },
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "an invoice whose time is over goes once, also when a server stops on the way or two do it; and never one that is still on its way"
         },
         {
           "file": "packages/control-plane/tests/invoices.test.ts",

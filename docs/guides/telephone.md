@@ -67,7 +67,7 @@ Hearing and speaking are the work of models. So nobody can call where the autono
 |---|---|
 | one call | 30 minutes |
 | calls that begin | 30 a minute at one tenant |
-| a tenant | the minutes it set, for all calls of a day (UTC) together |
+| a tenant | the minutes it set, for all calls of a day (UTC) together. A plan may include call minutes for a month and stop there ([Usage and plans](usage-and-plans.md)): then no call is taken, and one that goes on ends with a sentence once nothing is open in it |
 | an answer at once | about 600 letters, some forty seconds; "go on" for more |
 | silence | three times in a row, then goodbye. Longer for somebody who fetches the digits, and for somebody who waits for a person |
 | the next digit, while they copy them | 10 seconds; a part of the digits is asked for again and not counted. This ends with the next answer to something else, and after 20 steps, about four minutes of silence. To sign in after that they press 9 again |
@@ -88,7 +88,8 @@ The limits of the provider were looked up on 2026-12-31 in its public documentat
 | The same with `time` | The clock of the server is wrong by more than five minutes |
 | The same with `number_of_another` | The number in the setting is not the one that was called |
 | "This call cannot go on" | The provider did not reach the server for a step: the address behind the proxy, the certificate, a stop |
-| "We cannot take this call now" | **Audit** has `server.limit.reached` with `call_minutes` or `calls` |
+| "We cannot take this call now" | **Audit** has `server.limit.reached` with `call_minutes` or `calls`, or `metering.limit.reached` with `callMinutes`: then the plan is used up |
+| `call.time.not_recorded` in the log | The time of a call could not be written to the ledger ([Usage and plans](usage-and-plans.md#when-something-does-not-work)) |
 | Everybody hears that they need to sign in | The tenant answers nobody it does not know. That is its setting for the chat too |
 
 Records name a call by a digest. The number of the caller is written down nowhere.

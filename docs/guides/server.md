@@ -72,6 +72,8 @@ A JSON file. Unknown settings are refused. Secrets are references.
 
 `speech` names the providers that hear and speak for customers who talk, none by default ([Voice](voice.md)).
 
+`invoicesKeptMonths` says for how many months invoices are kept, 12 to 360; without it nothing removes one ([Usage and plans](usage-and-plans.md#invoices)).
+
 `consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
 
 `apiKeyPeppers` names up to four secrets of at least 32 bytes in base64url that are mixed into the hashes of API keys. The first is used for new keys and all of them to check: to change one, put the new one in front and take the old one out when no key made with it is left. Without any, a production start writes a warning.

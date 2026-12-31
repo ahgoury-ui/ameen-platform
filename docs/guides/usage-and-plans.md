@@ -12,9 +12,10 @@ What each tenant used is counted from its own signed ledger. A plan, if a tenant
 | `conversations` | the first such message of a session, and those in the 24 hours after it. A sign-in begins another session, and so another conversation |
 | `actions` | a change that was carried out in your system, by its signed receipt. Look-ups are shown and are no measure of a plan |
 | `voiceMinutes` | sound that was understood, and answers that were spoken. Seconds are added up over the month, and a minute that was begun is one |
-| `messages.web`, `messages.whatsapp` | the turns of a channel, and the messages on it that people of the tenant answered |
+| `callMinutes` | the time of callers on the telephone, from their agreement to the notice to the end of the call, without the time we work on an answer. Added up over the month in the same way |
+| `messages.web`, `messages.whatsapp`, `messages.call` | the turns of a channel, and the messages on it that people of the tenant answered |
 
-Not counted: what was refused, turned away or failed; the same message or sound again; a message whose customer had to wait because our server had stopped; silence. A month is a calendar month in UTC.
+Not counted: what was refused, turned away or failed; the same message or sound again; a message whose customer had to wait because our server had stopped; sound without words on the web; in a call the keys, the notice and the digits of a sign-in. A month is a calendar month in UTC.
 
 ## For a tenant
 
@@ -22,7 +23,7 @@ Not counted: what was refused, turned away or failed; the same message or sound 
 
 Near a limit (at 80 %, or where the plan says) and at it, the ledger gets the entries `metering.limit.near` and `metering.limit.reached`. They show under Audit, and go to your own security system if [Security events](security-export.md) is on.
 
-**When a limit is reached** the plan either charges for more, or takes no *new* request until the month is over. Then customers are told so in their language. They can still answer a question that is open, confirm or cancel, and go on with a person. With several servers a few turns more than the limit can get through, for ten seconds at most.
+**When a limit is reached** the plan either charges for more, or takes no *new* request until the month is over. Then customers are told so in their language. They can still answer a question that is open, confirm or cancel, and go on with a person. When `callMinutes` is used up, no call is taken, and one that goes on ends with a sentence as soon as nothing is open in it. With several servers a few turns more than the limit can get through, for ten seconds at most, and a call can be over by the step that goes on.
 
 **No plan touches** erasure and access requests, exports, the archive, the ledger, the switch that stops the assistant, sign-in, roles or approvals.
 
@@ -49,7 +50,7 @@ A plan is a JSON document. There are four [examples](example-plans/) with **made
 | `id`, `title` | short name; the name to show, in `en` and `ar` |
 | `edition` | `cloud`, `dedicated` or `private`. It is shown and has no effect of its own |
 | `currency`, `fee` | three letters; the amount for each month, as text such as `"99.50"` |
-| `features` | of `voice` and `whatsapp`: which of them may be switched on |
+| `features` | of `voice`, `whatsapp` and `calls`: which of them may be switched on |
 | `measures` | for each measure above: `included`, and `above`: `"stop"` or `{ "price": "0.10" }`. `actions` and `messages.…` cannot stop, only be charged. What is not named is neither limited nor charged |
 | `warnAtPercent` | when the tenant is told. 80 without it |
 
@@ -67,7 +68,7 @@ One hour after a month is over the caretaker closes it and makes an invoice for 
 - An invoice is looked up before it is sent again. `not_known` means that nobody can say; it is asked again every hour.
 - There is no field for a card. An account that looks like the number of a card is refused.
 
-**When a tenant is erased** its month is closed early and its invoice is made first. Invoices stay with the platform: the name of the tenant, figures and amounts, nothing about a customer. Nothing removes them by itself; how long they are to be kept is for your accountants. If the last month could not be closed, the erasure goes on, and the platform's ledger has `platform.tenant.usage_not_settled`.
+**When a tenant is erased** its month is closed early and its invoice is made first. Invoices stay with the platform: the name of the tenant, figures and amounts, nothing about a customer. How long they are kept is for your accountants to say, for tenants that are there and for those that are gone: set `invoicesKeptMonths` in the [operator's settings](server.md#the-operators-settings), 12 to 360. Without it nothing removes them. One that was not sent yet stays, and the platform's ledger has `billing.invoice.removed` for each that goes. Save what you need as a file before. If the last month could not be closed, the erasure goes on, and the platform's ledger has `platform.tenant.usage_not_settled`.
 
 **What models cost you** is shown beside it for the last closed month. It is your cost, not a price: no plan can name it, and it is not on the page of the tenant's plan. The tenant sees the same calls under Cost, beside its own budget, as before.
 
@@ -78,13 +79,18 @@ One hour after a month is over the caretaker closes it and makes an invoice for 
 | `usage.trouble` in the log, with `limit of …` | the count of a tenant could not be read. Its customers are served meanwhile; decision 0127 says why |
 | `usage.trouble` with `tenant …` or `invoice …` | the caretaker could not count, close or send, and tries again in its next round |
 | `voice.not_counted` | a sound could not be written to the ledger. It was free |
+| `call.time.not_recorded` | the time of a call could not be written. The next entry of the call has it; after its last one it is free |
+| Fewer call minutes than on the bill of your provider | that is so by design: it bills the notice, our working time and whole minutes of each call. Put the difference into the price ([0127](../decisions/0127-what-is-counted-and-what-it-may-cost.md#the-time-of-a-call)) |
 | 409 when a plan is given | the plan was changed since you asked, or the month is closed: ask again |
 | "Everything is counted" says no | there is more in the ledger than one look reads, for instance after an update. The caretaker goes on |
 
 ## Known limits
 
 - The length of what is spoken is computed from its letters: an estimate, the same for everybody.
-- Sound is counted on the web. A voice note on WhatsApp is not heard at all as yet.
+- Sound is counted on the web, and in a call its time. A voice note on WhatsApp is not heard at all as yet.
+- Silence in a call is counted until it ends the call. When the provider's message that a call is over comes late, at most five minutes are added; when it never comes, the last stretch is free.
+- A sign-in begins another conversation, in a call too.
+- What cannot be written to the ledger is free. A limit whose count cannot be read lets customers go on.
 - Records from before this version name no channel and no conversation.
 - No plan can change in the middle of a month, and there are no years, discounts or credits: that is for the system that sends invoices.
 - When a server stops after a sound was counted and before the text came back, a customer who speaks again has two sounds counted. The same recording sent again is one.

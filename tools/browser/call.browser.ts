@@ -8,8 +8,8 @@ import { LANGUAGES, TEXTS, agreeAndApply, assertSound, browserWorld, goTo, send 
 const world = browserWorld(() => ({ calls: true }));
 const OFF = { en: 'demo-hotel', ar: 'demo-clinic' } as const;
 const WORDS = {
-  en: { call: 'Call', agree: '1', words: 'What you say', say: 'Say it', keys: 'Keys', press: 'Press', hangUp: 'Hang up', signIn: 'Sign in as cust-demo', done: /cancelled/i, ended: 'The call has ended.' },
-  ar: { call: 'اتصال', agree: '2', words: 'ما تقوله', say: 'قل ذلك', keys: 'المفاتيح', press: 'اضغط', hangUp: 'إنهاء المكالمة', signIn: 'الدخول باسم cust-demo', done: /أُلغي|ألغي|إلغاء|cancelled/i, ended: 'انتهت المكالمة.' },
+  en: { call: 'Call', agree: '1', words: 'What you say', say: 'Say it', keys: 'Keys', press: 'Press', hangUp: 'Hang up', signIn: 'Sign in as cust-demo', signedIn: /You are signed in for this call/, done: /cancelled/i, ended: 'The call has ended.' },
+  ar: { call: 'اتصال', agree: '2', words: 'ما تقوله', say: 'قل ذلك', keys: 'المفاتيح', press: 'اضغط', hangUp: 'إنهاء المكالمة', signIn: 'الدخول باسم cust-demo', signedIn: /تم تسجيل دخولك لهذه المكالمة/, done: /أُلغي|ألغي|إلغاء|cancelled/i, ended: 'انتهت المكالمة.' },
 } as const;
 
 /** Does something and waits until the platform has answered. */
@@ -44,10 +44,12 @@ for (const language of LANGUAGES) {
     await assertSound(chat, language, `call-digits-${language}`);
     const digits = (await chat.text('.digits')).replace(/\D/g, '');
     assert.equal(digits.length, 8);
-    await heard(phone, async () => {
+    await heard(phone, () => phone.click({ role: 'button', name: '9' }));
+    const signedIn = await heard(phone, async () => {
       await phone.fill({ role: 'textbox', name: words.keys }, digits);
       await phone.click({ role: 'button', name: words.press });
     });
+    assert.match(signedIn, words.signedIn);
     assert.match(await say('cancel order DS-20417'), /2 0 4 1 7/);
     assert.match(await heard(phone, () => phone.click({ role: 'button', name: '1' })), words.done);
     await assertSound(phone, language, `call-done-${language}`);

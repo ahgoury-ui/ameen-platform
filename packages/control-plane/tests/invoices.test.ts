@@ -22,7 +22,7 @@ async function sent(billing?: (at: Office) => BillingPort): Promise<{ readonly a
   };
   return { at, round };
 }
-const steps = (at: Office): unknown[] => at.platformLedger.filter(({ type }) => type === 'billing.invoice.moved').map(({ data }) => (data as JsonObject)['to']);
+const steps = async (at: Office): Promise<unknown[]> => (await at.onPlatform('billing.invoice.moved')).map(({ data }) => (data as JsonObject)['to']);
 
 test('one that arrived although nobody heard so is looked up and not sent again, and not before the time of a server is over', async () => {
   const { at, round } = await sent();
@@ -46,7 +46,7 @@ test('one that never arrived is sent again under the same id', async () => {
   at.billing.before = () => undefined;
   assert.equal((await round(11 * MINUTE)).state, 'accepted');
   assert.deepEqual([at.billing.calls, at.billing.looked, at.billing.got.size], [2, 1, 1]);
-  assert.deepEqual(steps(at), ['sending', 'accepted']);
+  assert.deepEqual(await steps(at), ['sending', 'accepted']);
 });
 
 test('"not known" is kept and shown as that, and it is asked again until there is an answer', async () => {
@@ -69,7 +69,8 @@ test('an invoice that lies ready is what a person says of it, with the reason; n
   assert.equal(state, 'ready');
   const { invoices } = at.server(PAPER).usage;
   assert.equal((await invoices.say(invoice.id, 'paid', BY, 'came by bank')).state, 'paid');
-  assert.deepEqual(at.platformLedger.at(-1), { ...at.platformLedger.at(-1), type: 'billing.invoice.moved', actor: BY, data: { invoice: invoice.id, tenantId: 'demo-shop', from: 'ready', to: 'paid', reason: 'came by bank' } });
+  const said = (await at.onPlatform()).at(-1);
+  assert.deepEqual(said, { ...said, type: 'billing.invoice.moved', actor: BY, data: { invoice: invoice.id, tenantId: 'demo-shop', from: 'ready', to: 'paid', reason: 'came by bank' } });
   assert.equal((await round(2 * HOUR)).state, 'paid', 'and nobody changes it afterwards');
   for (const wrong of ['ready', 'made', 'sending', 'gone']) await assert.rejects(invoices.say(invoice.id, wrong, BY, 'x'), { code: 'validation_failed' }, wrong);
   await assert.rejects(invoices.say('inv-other', 'paid', BY, 'x'), { code: 'not_found' });
@@ -109,4 +110,56 @@ test('a tenant that is erased has its last month closed and its invoice made bef
   await at.server().usage.settle(at.tenants['demo-shop'] as never);
   assert.equal((await at.invoices()).length, 1);
   assert.equal((await at.recount()).ok, true);
+});
+
+test('invoices are kept for as long as the operator says, with a record of each that goes; without a rule they stay, and none is made a second time', async () => {
+  const { at, round } = await sent();
+  await round();
+  // Fourteen months later, with the months between closed as well.
+  at.time.now = Date.parse('2028-03-31T23:30:00.000Z');
+  const tend = async (): Promise<readonly string[]> => {
+    await at.server().usage.tend();
+    return (await at.invoices()).map(({ invoice }) => invoice.period).sort();
+  };
+  assert.equal((await tend()).length, 14, 'nothing goes that nobody decided on');
+  at.keepsMonths = 12;
+  const kept = await tend();
+  assert.deepEqual([kept.length, kept[0]], [12, '2027-03'], 'twelve whole months after its own');
+  assert.deepEqual(await tend(), kept, 'and those that went are not made again, although their months are still there');
+  const gone = (await at.onPlatform('billing.invoice.removed')).map(({ data }) => (data as JsonObject)['period']);
+  assert.deepEqual(gone, ['2027-01', '2027-02']);
+  assert.deepEqual(at.trouble, []);
+});
+
+test('an invoice whose time is over goes once, also when a server stops on the way or two do it; and never one that is still on its way', async () => {
+  for (const how of ['before', 'after'] as const) {
+    for (let [write, reached] = [0, true]; reached; write += 1) {
+      const { at, round } = await sent();
+      await round();
+      at.keepsMonths = 12;
+      at.time.now = Date.parse('2028-02-01T00:30:00.000Z');
+      // The months between are closed first.
+      Object.assign(at.failing, { left: Infinity });
+      const { metering, usage } = at.server();
+      await at.server().inside(() => metering.meter.close(SHOP));
+      Object.assign(at.failing, { left: write, how, reached: false });
+      await usage.invoices.sweep().catch(() => undefined);
+      reached = at.failing.reached;
+      Object.assign(at.failing, { left: Infinity });
+      await Promise.all([at.server().usage.invoices.sweep(), at.server().usage.invoices.sweep()]);
+      await at.server().usage.invoices.sweep();
+      assert.deepEqual([(await at.invoices()).length, (await at.onPlatform('billing.invoice.removed')).length], [0, 1], `${how} write ${write}`);
+    }
+  }
+  const slow = await sent();
+  slow.at.billing.after = () => {
+    throw new Error('the connection ended');
+  };
+  await slow.round();
+  slow.at.keepsMonths = 12;
+  slow.at.time.now += 5 * MINUTE;
+  slow.at.billing.lookUp = async () => Promise.reject(new Error('nobody is there'));
+  slow.at.time.now = Date.parse('2030-01-01T00:00:00.000Z');
+  await slow.at.server().usage.invoices.sweep();
+  assert.equal((await slow.at.invoices()).length, 1, 'nobody knows yet what became of it');
 });

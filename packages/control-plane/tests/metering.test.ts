@@ -1,81 +1,16 @@
 /** The count of a tenant beside its ledger: whatever stops, however many servers count, and whatever comes late, each thing is counted once, and a month that was closed stays as it is. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { platformScope, type JsonObject } from '@ameen/kernel';
-import type { ClosedPeriod } from '../src/metering/meter.js';
-import { FEBRUARY, HOTEL, JANUARY, MINUTE, SHOP, back, checkedPlan, office, onlyOne, type Office } from './metering-kit.js';
-
-const closedOf = (at: Office, scope = SHOP): Promise<readonly ClosedPeriod[]> => at.server().inside(({ meter }) => meter.closed(scope), scope.tenantId);
-
-/** A January with three turns, two calls to models, and a plan. */
-async function january(): Promise<Office> {
-  const at = await office();
-  await at.plan(checkedPlan(), '2027-01', { account: 'cust-0042' });
-  await at.turn('t-1', { opens: true });
-  await at.turn('t-2');
-  await at.turn('t-3', { channel: 'whatsapp', opens: true });
-  at.called('0.1');
-  at.called('0.2');
-  return at;
-}
-
-/** Whatever happened before: what is true once everything was done. */
-async function allIsWell(at: Office, told: string): Promise<void> {
-  const [period, ...more] = await closedOf(at);
-  assert.equal(more.length, 0, told);
-  assert.deepEqual([period?.period, period?.figures.turns, period?.figures.conversations, period?.figures.messages], ['2027-01', 3, 2, { web: 2, whatsapp: 1 }], told);
-  assert.deepEqual(period?.figures.models.map(({ calls, costs }) => [calls, costs]), [[2, { USD: '0.3' }]], `${told}: the calls to models`);
-  const { ok, periods } = await at.recount();
-  assert.deepEqual([ok, periods.length, periods[0]?.sequence], [true, 1, period?.sequence], told);
-  assert.deepEqual(periods[0]?.figures, period?.figures, told);
-  const { invoice, state } = onlyOne(await at.invoices(), `invoice, ${told}`);
-  assert.deepEqual([state, invoice.total, invoice.customer.account, at.billing.got.size], ['accepted', '10.1', 'cust-0042', 1], told);
-  const made = at.platformLedger.filter(({ type }) => type === 'billing.invoice.made').map(({ data }) => (data as JsonObject)['invoice']);
-  assert.ok(made.length >= 1 && made.every((id) => id === invoice.id), `${told}: ${made.length} entries`);
-  assert.ok(at.platformLedger.some(({ type, data }) => type === 'billing.invoice.moved' && (data as JsonObject)['to'] === 'accepted'), `${told}: what became of it is on record`);
-  const { items } = (await at.server().inside(async () => at.server().usage.periods(SHOP))) as unknown as { items: { invoice: { state: string } }[] };
-  assert.equal(items[0]?.invoice.state, 'accepted', `${told}: the tenant sees it`);
-}
+import { platformScope } from '@ameen/kernel';
+import { FEBRUARY, HOTEL, JANUARY, MINUTE, SHOP } from './metering-kit.js';
+import { closedOf, january, stopAtEveryWrite, twoAtOnce } from './metering-moments.js';
 
 for (const how of ['before', 'after'] as const) {
-  test(`a server that stops at any write of closing a month and sending its invoice, ${how} it was written: another goes on, and nothing is twice or lost`, async () => {
-    let write = 0;
-    for (let reached = true; reached; write += 1) {
-      const at = await january();
-      at.time.now = FEBRUARY;
-      Object.assign(at.failing, { left: write, how });
-      await at.server().usage.tend().catch(() => undefined);
-      reached = at.failing.reached;
-      back(at);
-      // What it left is taken up by another server, and a round that finds nothing to do does nothing.
-      for (let round = 0; round < 2; round += 1) {
-        await at.server().usage.tend();
-        back(at);
-      }
-      await allIsWell(at, `stopped at write ${write}`);
-    }
-    assert.ok(write > 10, `only ${write} writes`);
-  });
+  test(`a server that stops at any write of closing a month and sending its invoice, ${how} it was written: another goes on, and nothing is twice or lost`, () => stopAtEveryWrite(how));
 }
 
 test('two servers close the same month and send the same invoice while customers go on', async () => {
-  for (let shift = 0; shift < 12; shift += 1) {
-    const at = await january();
-    at.time.now = FEBRUARY;
-    const late = async (): Promise<void> => {
-      for (let wait = 0; wait < shift * 5; wait += 1) await Promise.resolve();
-      await at.turn('t-february', { opens: true });
-    };
-    await Promise.all([at.server().usage.tend(), at.server().usage.tend(), late()]);
-    for (let round = 0; round < 2; round += 1) {
-      back(at);
-      await at.server().usage.tend();
-    }
-    await allIsWell(at, `shift ${shift}`);
-    const { state } = await at.server().inside(({ meter }) => meter.refresh(SHOP));
-    assert.equal(state.months['2027-02']?.turns, 1, 'and the turn that came in between is in the next month');
-    assert.deepEqual(at.trouble, []);
-  }
+  for (let shift = 0; shift < 12; shift += 1) await twoAtOnce(shift);
 });
 
 test('what comes after a month was closed changes the next one, which says so; also when it takes back what was counted', async () => {

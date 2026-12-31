@@ -43,6 +43,8 @@ export interface OperatorSettings {
   readonly whatsappApi: string;
   /** Who can hear and speak for customers who talk. A tenant chooses one by its name. None by default. */
   readonly speech: readonly SpeechProvider[];
+  /** For how many months after its own an invoice is kept. Without it nothing removes one. */
+  readonly invoicesKeptMonths?: number;
   /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all; when nobody says, only where documents are read without a network. `reading`: how much one document may cost to read. `pictures`: absent, no picture is read. */
   readonly knowledge: { readonly addresses: boolean; readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>>; readonly reading: Partial<ReadingSettings>; readonly pictures?: PictureSettings };
 }
@@ -140,7 +142,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
   } catch {
     throw invalid('the file', 'is not JSON');
   }
-  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge', 'whatsappApi', 'speech']);
+  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge', 'whatsappApi', 'speech', 'invoicesKeptMonths']);
   const texts = (key: string): readonly string[] => {
     const list = root[key] ?? [];
     if (!isTexts(list)) throw invalid(key, 'must be a list of texts');
@@ -156,6 +158,8 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
   if (consoleHost !== undefined && (!isText(consoleHost) || !/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(consoleHost))) throw invalid('consoleHost', 'must be a host name in lower case, without a port');
   const peppers = texts('apiKeyPeppers');
   if (peppers.length > 4 || peppers.some((ref) => !isSecretRef(ref, schemes))) throw invalid('apiKeyPeppers', 'must list up to 4 secret references, never a secret');
+  const months = root['invoicesKeptMonths'];
+  if (months !== undefined && !(Number.isSafeInteger(months) && (months as number) >= 12 && (months as number) <= 360)) throw invalid('invoicesKeptMonths', 'must be a whole number from 12 to 360');
   return Object.freeze({
     outbound: readAllow(root['outbound'] ?? [], 'outbound'),
     tokenServices: Object.fromEntries(Object.entries(services).map(([name, service]) => [name, readService(service, `tokenServices.${name}`, schemes)])),
@@ -168,6 +172,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
     requiredConsent: texts('requiredConsent'),
     whatsappApi: readApi(root['whatsappApi'] ?? PROVIDER_API),
     speech: readSpeechProviders(root['speech'] ?? {}, { only, invalid, schemes }),
+    ...(months === undefined ? {} : { invoicesKeptMonths: months as number }),
     knowledge: readKnowledge(root['knowledge'] ?? {}, closedReader),
   });
 }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { cryptoRegistry, platformScope, tenantScope, withTenant, type BillingInvoice, type BillingPort, type BillingState, type JsonObject, type PublicKeyRecord, type StoragePort, type Tenant, type TenantId } from '@ameen/kernel';
 import { MemoryStore, type StoreAdapter } from '@ameen/store';
-import { LEDGER_STREAM, Recounter, createLocalSigner, createTrust, type LedgerRecord, type Recount } from '@ameen/trust';
+import { LEDGER_STREAM, Recounter, createLocalSigner, createTrust, type LedgerRecord, type PlatformEventLog, type Recount } from '@ameen/trust';
 import { createMetering, type Metering } from '../src/metering/index.js';
 import { INVOICES, type Invoice } from '../src/metering/invoices.js';
 import { createTenantUsage, type TenantUsage, type UsageDeps } from '../src/metering/usage.js';
@@ -51,11 +51,14 @@ export interface Office {
   readonly store: StoreAdapter;
   readonly time: { now: number };
   readonly failing: Failing;
-  readonly platformLedger: JsonObject[];
+  /** The entries of the platform's own ledger. */
+  onPlatform(type?: string): Promise<readonly JsonObject[]>;
   readonly trouble: string[];
   readonly billing: ReturnType<typeof standIn>;
   readonly keys: readonly PublicKeyRecord[];
   readonly tenants: Record<string, Tenant>;
+  /** For how many months the operator keeps invoices. */
+  keepsMonths: number | undefined;
   /** One more server on the same store. */
   server(billing?: BillingPort): { readonly metering: Metering; readonly usage: TenantUsage; readonly inside: <T>(work: (metering: Metering) => Promise<T>, tenant?: string) => Promise<T> };
   entry(type: string, data: JsonObject, tenant?: string): Promise<void>;
@@ -76,12 +79,12 @@ export interface Office {
 const tenantOf = (id: string): Tenant => ({ id: id as TenantId, displayName: id, mode: 'demo', status: 'active', residency: { restrict: false, home: 'home-1', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en'], packIds: ['generic'], privacy: { anonymiseModelInput: true }, createdAt: new Date(JANUARY).toISOString(), updatedAt: new Date(JANUARY).toISOString() });
 const by = { kind: 'staff', id: 'operator-one' } as const;
 
-export async function office(): Promise<Office> {
-  const store = new MemoryStore({});
+/** `stores`: the same store as one or more servers have it open, taken in turn. */
+export async function office(stores: readonly StoreAdapter[] = [new MemoryStore({})]): Promise<Office> {
+  const store = stores[0] as StoreAdapter;
   const time = { now: JANUARY };
   const clock = { now: () => time.now };
   const failing: Failing = { left: Infinity, how: 'before', reached: false };
-  const platformLedger: JsonObject[] = [];
   const trouble: string[] = [];
   const calls = new Map<string, JsonObject[]>();
   const billing = standIn();
@@ -93,30 +96,36 @@ export async function office(): Promise<Office> {
     if (first && failing.how === 'after') await write();
     throw new Error('the store is away');
   };
-  const { documents, kv } = store.storage;
   // Where the ledgers are: another place once some of it was lost.
   let { events } = store.storage;
   const present: StoragePort['events'] = { append: (...args) => events.append(...args), read: (...args) => events.read(...args), bounds: (...args) => events.bounds(...args), trim: (...args) => events.trim(...args), subscribe: (...args) => events.subscribe(...args) } as StoragePort['events'];
-  const storage: StoragePort = {
-    ...store.storage,
-    documents: { get: documents.get, query: documents.query, put: (...args) => writes(() => documents.put(...args)), delete: (...args) => writes(() => documents.delete(...args)) } as StoragePort['documents'],
-    events: { ...present, append: (...args) => writes(() => present.append(...args)) } as StoragePort['events'],
-    kv,
+  /** The store as one server has it: its writes fail when they are told to. */
+  const seenBy = ({ storage: own }: StoreAdapter): StoragePort => {
+    const { documents, events: log } = own === store.storage ? { ...own, events: present } : own;
+    return {
+      ...own,
+      documents: { get: (...args) => documents.get(...args), query: (...args) => documents.query(...args), put: (...args) => writes(() => documents.put(...args)), delete: (...args) => writes(() => documents.delete(...args)) } as StoragePort['documents'],
+      events: { read: (...args) => log.read(...args), bounds: (...args) => log.bounds(...args), trim: (...args) => log.trim(...args), append: (...args) => writes(() => log.append(...args)) } as StoragePort['events'],
+    } as StoragePort;
   };
+  const platformLogOf = ({ events: log }: StoragePort): PlatformEventLog => ({ append: (_scope, ...args) => log.append(HOME, ...args), read: (_scope, ...args) => log.read(HOME, ...args), bounds: (_scope, ...args) => log.bounds(HOME, ...args), trim: (_scope, ...args) => log.trim(HOME, ...args) });
   const signer = createLocalSigner([cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'ledger-2027' }).privateKey], { clock });
-  const trustOn = (on: StoragePort) => createTrust({ storage: on, signer, clock, checkpointEvery: 0, pause: async () => undefined });
+  const trustOn = (on: StoragePort) => createTrust({ storage: on, signer, clock, checkpointEvery: 0, pause: async () => undefined, platformLog: platformLogOf(on) });
   const { ledger } = trustOn({ ...store.storage, events: present });
   const tenants = Object.fromEntries([SHOP, HOTEL].map(({ tenantId }) => [tenantId, tenantOf(tenantId)]));
   for (const tenant of Object.values(tenants)) await store.platform.tenants.put(platformScope(), tenant, { ifVersion: 0 });
   const inside = <T>(work: () => Promise<T>, tenant = 'demo-shop'): Promise<T> => withTenant(tenants[tenant] as Tenant, work);
+  let opened = 0;
   const made: Office = {
-    store, time, failing, platformLedger, trouble, billing, tenants, keys: await signer.publicKeys(),
+    keepsMonths: undefined, store, time, failing, trouble, billing, tenants, keys: await signer.publicKeys(),
+    onPlatform: async (type) => (await ledger.read(platformScope(), { limit: 1000 })).records.filter(({ kind, body }) => kind === 'entry' && (type === undefined || body['type'] === type)).map(({ body }) => body),
     server(own = billing) {
+      const of = stores[(opened += 1) % stores.length] as StoreAdapter;
+      const storage = seenBy(of);
       const trust = trustOn(storage);
       const usage = { read: async ({ tenantId }: { readonly tenantId: string }, { afterSequence = 0, limit = 100 } = {}) => (calls.get(tenantId) ?? []).filter(({ sequence }) => Number(sequence) > afterSequence).slice(0, limit) };
       const metering = createMetering({ storage, ledger: trust.ledger, usage: usage as never, clock, onTrouble: ({ tenantId }) => void trouble.push(`limit of ${tenantId}`) });
-      const appendPlatform = async (_scope: unknown, entry: JsonObject): Promise<void> => writes(async () => void platformLedger.push(entry));
-      const deps = { storage, platform: store.platform, trust: { ...trust, ledger: { ...trust.ledger, appendPlatform } }, clock, crypto: cryptoRegistry, reservedScope: () => HOME, metering, billing: own, onUsageTrouble: (what: string) => void trouble.push(what) } as unknown as UsageDeps;
+      const deps = { storage, platform: of.platform, trust, clock, crypto: cryptoRegistry, reservedScope: () => HOME, metering, billing: own, onUsageTrouble: (what: string) => void trouble.push(what), ...(made.keepsMonths === undefined ? {} : { invoicesKeptMonths: made.keepsMonths }) } as unknown as UsageDeps;
       return { metering, usage: createTenantUsage(deps, { inside: (tenant, work) => withTenant(tenant, () => work(tenantScope(tenant.id))) }), inside: (work, tenant) => inside(() => work(metering), tenant) };
     },
     entry: (type, data, tenant = 'demo-shop') => inside(async () => void (await ledger.append(tenantScope(tenant), { type, actor: by, subject: 'x', data, occurredAt: new Date(time.now).toISOString() })), tenant),
@@ -153,7 +162,7 @@ export async function office(): Promise<Office> {
       await others();
     }),
     purge: (before) => inside(() => ledger.purge(SHOP, { before: new Date(before).toISOString() })),
-    invoices: async () => (await documents.query<JsonObject>(HOME, INVOICES, { limit: 100 })).items.map(({ value }) => value as unknown as Invoice),
+    invoices: async () => (await store.storage.documents.query<JsonObject>(HOME, INVOICES, { limit: 100 })).items.map(({ value }) => value as unknown as Invoice),
   };
   return made;
 }

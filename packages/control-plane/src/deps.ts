@@ -103,6 +103,8 @@ export interface ControlPlaneDeps {
   readonly metering: Metering;
   /** Whatever sends invoices. */
   readonly billing: BillingPort;
+  /** For so many months after its own an invoice is kept. Without it, for good. */
+  readonly invoicesKeptMonths?: number;
   /** For the operator: the usage of a tenant could not be counted, or an invoice not handed over. */
   readonly onUsageTrouble: (what: string, error: unknown) => void;
   readonly mode: PlatformSwitchPort;

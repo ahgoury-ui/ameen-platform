@@ -5,7 +5,7 @@
  * record is kept with the invoice until the ledger has it, so no change is without its entry.
  */
 import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, platformScope, type ActorRef, type BillingInvoice, type BillingPort, type BillingState, type Digest, type JsonObject, type StoragePort, type Tenant, type TenantScope } from '@ameen/kernel';
-import type { Figures } from '@ameen/trust';
+import { periodOf, type Figures } from '@ameen/trust';
 import { allOf, type ControlPlaneDeps } from '../deps.js';
 import { shortDigest } from '../kinds.js';
 import type { Tenants } from '../platform/tenants.js';
@@ -27,6 +27,8 @@ interface Entry {
   readonly type: string;
   readonly data: JsonObject;
   readonly by: ActorRef;
+  /** The last record of the platform's ledger before this was to be written: from there on it is looked for. */
+  readonly after: number;
 }
 export interface Invoice {
   readonly invoice: BillingInvoice;
@@ -44,6 +46,8 @@ interface Kept extends Invoice {
   readonly told: Step | null;
   /** What is not on the ledger yet. */
   readonly entry: Entry | null;
+  /** Its time is over: once that is on the ledger it is removed. */
+  readonly leaves?: true;
 }
 interface Held {
   readonly kept: Kept;
@@ -63,7 +67,7 @@ export interface Invoices {
 
 const isConflict = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
 
-export type InvoiceDeps = Pick<ControlPlaneDeps, 'storage' | 'trust' | 'clock' | 'crypto' | 'reservedScope' | 'platform'> & {
+export type InvoiceDeps = Pick<ControlPlaneDeps, 'storage' | 'trust' | 'clock' | 'crypto' | 'reservedScope' | 'platform' | 'invoicesKeptMonths'> & {
   readonly billing: BillingPort;
   readonly onTrouble: (what: string, error: unknown) => void;
   readonly inside: Tenants['inside'];
@@ -88,8 +92,8 @@ class Book implements Invoices {
   }
 
   /** Whether there is still something for us to do. Kept with it, so that finished ones are never read again. */
-  #isOpen({ state, told, entry }: Kept): boolean {
-    return entry !== null || told !== state || state === 'made' || state === 'sending' || (this.#deps.billing.sends && (state === 'accepted' || state === 'not_known'));
+  #isOpen({ state, told, entry, leaves }: Kept): boolean {
+    return leaves === true || entry !== null || told !== state || state === 'made' || state === 'sending' || (this.#deps.billing.sends && (state === 'accepted' || state === 'not_known'));
   }
 
   async #put(kept: Kept, version: number): Promise<Held> {
@@ -102,16 +106,20 @@ class Book implements Invoices {
     return found && { kept: found.value as unknown as Kept, version: found.version };
   }
 
-  /** The entry first is with the invoice, then on the ledger, then no longer with the invoice. Stopped in between it is written twice, with the same id, and never not at all. */
+  async #entry(type: string, by: ActorRef, data: JsonObject): Promise<Entry> {
+    const { bounds } = await this.#deps.trust.ledger.read(platformScope(), { limit: 1 });
+    return { type, by, data, after: bounds.last };
+  }
+  /** The entry first is with the invoice, then on the ledger, then no longer with the invoice. An invoice has one entry to be written at a time, so any of it that came after is this one. */
   async #recorded(held: Held): Promise<Held> {
     const { entry, invoice: { id } } = held.kept;
     if (!entry) return held;
-    await this.#deps.trust.ledger.appendPlatform(platformScope(), { type: entry.type, actor: entry.by, subject: `invoice:${id}`, data: entry.data, occurredAt: this.#now });
+    await this.#deps.trust.ledger.appendOnce(platformScope(), { type: entry.type, actor: entry.by, subject: `invoice:${id}`, data: entry.data, occurredAt: this.#now }, { after: entry.after, isSame: ({ body }) => body['type'] === entry.type && body['subject'] === `invoice:${id}` });
     return this.#put({ ...held.kept, entry: null }, held.version);
   }
   async #moved(held: Held, state: Step, by: ActorRef = SYSTEM, more: JsonObject = {}): Promise<Held> {
     const { kept } = held;
-    const entry: Entry | null = kept.state === state && Object.keys(more).length === 0 ? null : { type: 'billing.invoice.moved', by, data: { invoice: kept.invoice.id, tenantId: kept.invoice.customer.key, from: kept.state, to: state, ...more } };
+    const entry = kept.state === state && Object.keys(more).length === 0 ? null : await this.#entry('billing.invoice.moved', by, { invoice: kept.invoice.id, tenantId: kept.invoice.customer.key, from: kept.state, to: state, ...more });
     return this.#recorded(await this.#put({ ...kept, state, at: this.#now, entry }, held.version));
   }
 
@@ -140,6 +148,7 @@ class Book implements Invoices {
   /** One step after the other, for as long as there is one to take now. */
   async #goOn(from: Held): Promise<void> {
     let held = await this.#recorded(from);
+    if (held.kept.leaves) return void (await this.#documents.delete(this.#home, INVOICES, held.kept.invoice.id, { ifVersion: held.version }));
     const { state, at } = held.kept;
     const since = this.#deps.clock.now() - Date.parse(at);
     if (state === 'made') held = await this.#send(held);
@@ -151,17 +160,44 @@ class Book implements Invoices {
     await this.#tell(held);
   }
 
+  /** The first month whose invoices are still kept. Without a rule of the operator that is every one. */
+  #keptFrom(): string {
+    const { invoicesKeptMonths: months, clock } = this.#deps;
+    if (months === undefined) return '';
+    const now = new Date(clock.now());
+    return periodOf(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1));
+  }
+
+  /** Removes what the operator does not keep any longer, whatever became of it. One that is still on its way, or whose entry is not on the ledger, stays until it is. */
+  async #tidy(): Promise<void> {
+    const from = this.#keptFrom();
+    let cursor: string | undefined;
+    for (let more = from !== ''; more; more = cursor !== undefined) {
+      const page = await this.#documents.query<JsonObject>(this.#home, INVOICES, { orderBy: { field: 'period', direction: 'asc' }, limit: 100, ...(cursor === undefined ? {} : { cursor }) });
+      const old = page.items.filter(({ value }) => String(value['period']) < from);
+      cursor = old.length === page.items.length ? page.cursor : undefined;
+      for (const { value, version } of old) {
+        const kept = value as unknown as Kept;
+        if (kept.entry !== null || kept.leaves || kept.state === 'made' || kept.state === 'sending') continue;
+        const { id, period, customer } = kept.invoice;
+        const entry = await this.#entry('billing.invoice.removed', SYSTEM, { invoice: id, tenantId: customer.key, period });
+        await this.#goOn(await this.#put({ ...kept, entry, leaves: true }, version));
+      }
+    }
+  }
+
   async make(tenant: Tenant): Promise<void> {
     const closed = await this.#deps.inside(tenant, (scope) => this.#deps.closed(scope));
     for (const { period, sequence, hash, figures, set } of closed) {
-      if (!set?.plan) continue;
+      // One whose time is over was removed, and is not made again.
+      if (!set?.plan || period < this.#keptFrom()) continue;
       const id = `inv-${shortDigest(this.#deps, [tenant.id, tenant.createdAt, period]).toLowerCase()}`;
       if (await this.#find(id)) continue;
       const plan = set.plan as unknown as Plan & { readonly version: number };
       const lines = linesOf(plan, figures);
       const invoice: BillingInvoice = { id, customer: { key: tenant.id, name: tenant.displayName, ...(set.account === undefined ? {} : { account: set.account }) }, period, ...lines };
       const data = { invoice: id, tenantId: tenant.id, period, plan: { id: plan.id, version: plan.version }, currency: lines.currency, total: lines.total, figures, closing: { sequence, hash } } as unknown as JsonObject;
-      const kept: Kept = { invoice, plan: { id: plan.id, version: plan.version }, madeAt: tenant.createdAt, figures, closing: { sequence, hash }, state: 'made', at: this.#now, told: null, entry: { type: 'billing.invoice.made', by: SYSTEM, data } };
+      const kept: Kept = { invoice, plan: { id: plan.id, version: plan.version }, madeAt: tenant.createdAt, figures, closing: { sequence, hash }, state: 'made', at: this.#now, told: null, entry: await this.#entry('billing.invoice.made', SYSTEM, data) };
       await this.#put(kept, 0).then((held) => this.#recorded(held)).catch((error: unknown) => {
         // Another server made the same one, and goes on with it.
         if (!isConflict(error)) throw error;
@@ -177,6 +213,9 @@ class Book implements Invoices {
         if (!isConflict(error)) this.#deps.onTrouble(`invoice ${(value as unknown as Kept).invoice.id}`, error);
       });
     }
+    await this.#tidy().catch((error: unknown) => {
+      if (!isConflict(error)) this.#deps.onTrouble('invoices whose time is over', error);
+    });
   }
 
   async list(options: { readonly limit: number; readonly cursor?: string }): Promise<{ readonly items: readonly Invoice[]; readonly cursor?: string }> {

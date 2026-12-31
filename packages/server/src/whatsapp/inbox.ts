@@ -11,7 +11,7 @@ import { keyOf } from './people.js';
 export const INBOX = 'server.whatsapp.inbox';
 export const SEEN = 'server.whatsapp.seen';
 export const BUSY = 'server.whatsapp.busy';
-export const WHATSAPP_QUEUE = 'server.whatsapp';
+export const WHATSAPP_QUEUE = 'server.whatsapp.lines';
 const HOUR = 3_600_000;
 const KEPT_MS = 26 * HOUR;
 const SEEN_MS = 8 * 24 * HOUR;

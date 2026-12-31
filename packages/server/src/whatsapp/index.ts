@@ -22,6 +22,8 @@ import { callerOf, createTalk } from './talk.js';
 
 export { WHATSAPP_QUEUE } from './inbox.js';
 export type { Signing } from './signing.js';
+/** Where the provider brings what customers write. */
+export const WEBHOOK = '/v1/whatsapp/webhook';
 export const SIGN_IN_PATH = '/v1/whatsapp/sign-in';
 
 export interface WhatsAppDeps {
@@ -58,6 +60,7 @@ export interface WhatsApp {
   readonly settings: SettingsStore;
   /** What is approved with the channel, in words. */
   readonly passes: LocalizedText;
+  readonly webhook: string;
   /** The provider asks whether the address is ours. */
   challenge(scope: TenantScope, query: URLSearchParams): Promise<string | undefined>;
   /** Keeps what a signed notice holds. Rejects with `unauthenticated` for any other, and with `not_found` while the channel is off. */
@@ -154,7 +157,7 @@ export function createWhatsApp(deps: WhatsAppDeps): WhatsApp {
   const secretOf = async (scope: TenantScope, ref: string): Promise<string> => (await secrets.resolve(scope, ref as Parameters<Secrets['resolve']>[1])).reveal();
 
   return Object.freeze({
-    settings, passes: PASSES, signing,
+    settings, passes: PASSES, webhook: WEBHOOK, signing,
     take: (scope: TenantScope, host: string, bytes: Uint8Array, signature: string | undefined) => takeNotice({ kv, settings, people, inbox, sender, erasures: trust.erasures, crypto, secretOf, now }, scope, host, bytes, signature),
     run: (scope: TenantScope, lineKey: string) => run(scope, lineOf(lineKey)),
     async challenge(scope: TenantScope, query: URLSearchParams) {

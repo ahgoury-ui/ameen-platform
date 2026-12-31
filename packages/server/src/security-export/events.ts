@@ -51,6 +51,8 @@ export const SECURITY_EVENTS: Readonly<Record<string, Kind>> = Object.freeze({
   'runtime.guard.input': finding('An attack in a message was blocked', MEDIUM, { code: 'category', blocked: true }),
   'runtime.guard.result': finding('Instructions hidden in a document or in the answer of a system were left out', MEDIUM, { code: 'category', blocked: true }),
   'runtime.confirmation.refused': finding('Somebody other than the customer answered a confirmation', MEDIUM, { code: 'reason', blocked: true }),
+  'whatsapp.request.refused': finding('A notice at the address of the WhatsApp channel was refused', MEDIUM, { code: 'reason', blocked: true }),
+  'whatsapp.sign_in.refused': { as: 'authentication', says: 'A sign-in of a customer for a WhatsApp conversation was refused', activity: 1, severity: LOW, failed: true, code: 'reason' },
   // What somebody tried without the permission for it.
   'identity.access.denied': entity('Something was asked for without the permission for it', READ, LOW, 'permission', { failed: true, code: 'reason', blocked: true }),
   'identity.agent.refused': entity('An agent without a right to was refused', READ, LOW, 'agent', { failed: true, code: 'reason', blocked: true }),
@@ -71,6 +73,7 @@ export const SECURITY_EVENTS: Readonly<Record<string, Kind>> = Object.freeze({
   'identity.exchange.configured': entity('An exchange of tokens was set', UPDATE, MEDIUM, 'token exchange'),
   'identity.exchange.removed': entity('An exchange of tokens was removed', DELETE, LOW, 'token exchange'),
   'server.web.configured': entity('The settings of the web channel were set', UPDATE, LOW, 'web channel'),
+  'whatsapp.channel.configured': entity('The WhatsApp channel was turned on or off', UPDATE, HIGH, 'messaging channel'),
   'action.connector.activated': entity('A connection to a system was put in force', ACTIVATE, MEDIUM, 'connector'),
   'action.connector.removed': entity('A connection to a system was removed', DELETE, LOW, 'connector'),
   'action.connector.revoked': entity('A connection to a system was revoked', DISABLE, MEDIUM, 'connector'),

@@ -15,6 +15,7 @@ export const CONSENT_KIND = 'consent.version.activate';
 export const RETENTION_KIND = 'retention.schedule.set';
 export const SECURITY_EXPORT_KIND = 'security.export.set';
 export const HANDOFF_KIND = 'runtime.handoff.set';
+export const WHATSAPP_KIND = 'channel.whatsapp.set';
 export const MODELS_KIND = 'model.settings.loosen';
 
 /** Terms a pack asks for that are the least: records are kept at least as long. All others are the most. */
@@ -137,7 +138,26 @@ function handoffKind({ runtime: { handoff } }: ControlPlaneDeps): ChangeKind {
   };
 }
 
-export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps)];
+/** The channel through another company. The payload says in words what passes through it, and whoever is responsible for privacy approves exactly those. */
+function whatsappKind({ whatsapp }: ControlPlaneDeps): ChangeKind {
+  const read = (scope: TenantScope, payload: JsonObject) => {
+    only(payload, 'settings', 'replaces', 'passes');
+    const { replaces, passes } = payload;
+    if (!Number.isSafeInteger(replaces) || canonicalJson(passes as JsonValue) !== canonicalJson({ ...whatsapp.passes })) throw invalid('this is not a change of this kind');
+    return { settings: whatsapp.settings.check(scope, payload['settings']), replaces: replaces as number };
+  };
+  return {
+    kind: WHATSAPP_KIND, proposePermission: 'tenant.manage', approvePermission: 'privacy.manage', breakGlass: false,
+    subjectOf: () => 'settings:whatsapp',
+    permits: async (scope, _who, payload) => void read(scope, payload),
+    async apply(scope, { payload, appliedBy, id }) {
+      const { settings, replaces } = read(scope, payload);
+      await whatsapp.settings.set(scope, settings, { actor: appliedBy, changeId: id, replaces });
+    },
+  };
+}
+
+export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps), whatsappKind(deps)];
 
 /** How a person is named where their identifier must not stand. */
 export const personDigest = async (deps: Pick<ControlPlaneDeps, 'trust'>, scope: TenantScope, subjectId: string): Promise<string> => {

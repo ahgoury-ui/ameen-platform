@@ -354,7 +354,7 @@ test('the sections of the admin API', async (t) => {
   });
 
   await t.test('no route was left out, but for those another test is about', () => {
-    const elsewhere = /^POST \/platform\/tenants\/:id\/(identity|export|erase|restore|ledger\/recovery)$|\/platform\/changes|\/platform\/models|\/first$| \/(connect\/drafts|knowledge\/|models\/evidence|security-export|evidence\/packs$|archive|workflow-runs|handoff|cases)/;
+    const elsewhere = /^POST \/platform\/tenants\/:id\/(identity|export|erase|restore|ledger\/recovery)$|\/platform\/changes|\/platform\/models|\/first$| \/(connect\/drafts|knowledge\/|models\/evidence|security-export|evidence\/packs$|archive|workflow-runs|handoff|cases|whatsapp)/;
     const missing = controlPlane.routes.map(({ method, path }) => `${method} ${path}`).filter((one) => !used.has(one) && !elsewhere.test(one));
     assert.deepEqual(missing, []);
   });

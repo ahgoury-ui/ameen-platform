@@ -1,0 +1,34 @@
+/** The channels through another company. WhatsApp: asked for by one person, decided by whoever is responsible for privacy, and turned off by either of them at once. */
+import type { JsonObject } from '@ameen/kernel';
+import { actorOf, type ControlPlaneDeps } from '../deps.js';
+import { NONE } from '../input.js';
+import { WHATSAPP_KIND } from '../kinds.js';
+import { routes, type Route } from '../route.js';
+
+export function channelRoutes({ whatsapp, policy: { approvals } }: ControlPlaneDeps): readonly Route[] {
+  return routes('tenant', 'channels', [
+    {
+      method: 'GET', path: '/whatsapp', permission: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], writes: false, input: NONE,
+      summary: 'Whether customers can write by WhatsApp, with which number, where its secrets lie, and what passes through its provider.',
+      run: async ({ scope }) => ({ ...(await whatsapp.settings.view(scope)), webhook: whatsapp.webhook, passes: whatsapp.passes }),
+    },
+    {
+      method: 'POST', path: '/whatsapp/changes', permission: ['tenant.manage'], writes: true, input: { numberId: 'text', appSecretRef: 'text', webhookWordRef: 'text', accessTokenRef: 'text', version: 'integer', reason: 'reason' },
+      summary: 'Asks for customers to be answered by WhatsApp, with references to the secrets. The change says what passes through its provider, and whoever is responsible for privacy decides.',
+      async run({ scope, input, by }) {
+        const settings = whatsapp.settings.check(scope, Object.fromEntries(['numberId', 'appSecretRef', 'webhookWordRef', 'accessTokenRef'].map((name) => [name, input.text(name)]))) as JsonObject;
+        return { change: await approvals.submit(scope, { kind: WHATSAPP_KIND, payload: { settings, replaces: input.integer('version'), passes: { ...whatsapp.passes } }, reason: input.text('reason'), maker: by }) };
+      },
+    },
+    {
+      method: 'POST', path: '/whatsapp/off', permission: ['tenant.manage', 'privacy.manage', 'security.manage'], writes: true, input: { reason: 'reason' },
+      summary: 'Turns the channel off, by one person and at once. Nothing more is taken from the provider or sent to it. To turn it on again takes two people.',
+      run: async ({ scope, input, by }) => ({ wasOn: await whatsapp.settings.off(scope, { actor: actorOf(by), reason: input.text('reason') }) }),
+    },
+    {
+      method: 'POST', path: '/whatsapp/number', permission: ['privacy.manage'], writes: false, personal: { what: 'whatsapp', clearWith: 'privacy.manage' }, input: { number: 'text' },
+      summary: 'Under which id the platform knows whoever writes from a number, for a data request of theirs. It says nothing about whether anybody did.',
+      run: async ({ scope, input }) => ({ customer: await whatsapp.find(scope, input.text('number')) }),
+    },
+  ]);
+}

@@ -91,7 +91,7 @@ test('one message is one turn: at the same moment, again later, and after a day;
 test('what the store did not take is not said to be taken: the provider hears 503 and sends it again, and it is answered once', async (t) => {
   let broken = false;
   const { simulator, quiet, ledger } = await lines(t, { wrapStore: watched((call, args) => {
-    if (broken && call === 'jobs.enqueue' && args[1]?.queue === 'server.whatsapp') throw Object.assign(new Error('down'), {});
+    if (broken && call === 'jobs.enqueue' && args[1]?.queue === 'server.whatsapp.lines') throw Object.assign(new Error('down'), {});
   }) });
   const phone = simulator.phone(NUMBER);
   const at = Date.now();

@@ -10,7 +10,7 @@ import { decodeToken, type Identity, type IssuerConfig } from '@ameen/identity';
 import { ErrorCodes, SecretValue, isPlatformError, withTenant, type Clock, type CryptoRegistry, type JsonObject } from '@ameen/kernel';
 import { errorFields, type Log } from '../log.js';
 import type { Refusals } from '../refusals.js';
-import { SIGN_IN_PATH, type WhatsApp } from '../whatsapp/index.js';
+import { SIGN_IN_PATH, WEBHOOK, type WhatsApp } from '../whatsapp/index.js';
 import { readBytes } from './body.js';
 import type { Entrance, HostArrival } from './enter.js';
 import { AddressGate } from './limits.js';
@@ -18,7 +18,6 @@ import { askPage, digitsPage, overPage } from './line-pages.js';
 import { HttpError, SAFE_HEADERS } from './reply.js';
 import { askedAt, cookiesOf, exchange, isSecureHost, originOf, type Flow } from './sign-in.js';
 
-const WEBHOOK = '/v1/whatsapp/webhook';
 const CALLBACK = '/v1/whatsapp/callback';
 /** `openapi.json` describes exactly these beside those of the web channel. */
 export const WHATSAPP_ENDPOINTS = Object.freeze([`GET ${WEBHOOK}`, `POST ${WEBHOOK}`, `GET ${SIGN_IN_PATH}`, `POST ${SIGN_IN_PATH}`, `GET ${CALLBACK}`] as const);

@@ -1,9 +1,11 @@
 /** Plans with made-up names and amounts, and the ways of the tests to give one, to go to another month and to check an exported ledger. */
 import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
 import { platformScope, tenantScope, type JsonObject, type PublicKeyRecord } from '@ameen/kernel';
 import { verifyUsage, type Checked } from '../verify-usage.mjs';
 import { PLATFORM, type AdminWorld } from './admin-helpers.js';
 import { inTenant } from './voice-kit.js';
+import { lines, type Lines, type LinesOptions } from './whatsapp-kit.js';
 
 export const SHOP = 'demo-shop';
 export const PLAN: JsonObject = {
@@ -44,3 +46,12 @@ export async function onPlatform(world: AdminWorld, type: string): Promise<JsonO
   return records.filter(({ body }) => body['type'] === type).map(({ body }) => body['data'] as JsonObject);
 }
 export const noTrouble = (world: AdminWorld): void => assert.deepEqual(world.log.filter(({ event }) => event.startsWith('usage.')), []);
+/** A server whose clock stands early in the month after this one, so that no test runs into the end of a month. */
+export async function early(t: TestContext, options: LinesOptions = {}): Promise<Lines> {
+  const world = await lines(t, options);
+  await world.later(toNextMonth(world.now(), 10));
+  await world.server.caretaker.round();
+  return world;
+}
+/** The token of a customer at the time of the server. */
+export const tokenOf = (world: Lines, who = 'cust-1', tenant = SHOP): string => world.signIn.token(tenant, who, { iat: Math.floor(world.now() / 1000), exp: Math.floor(world.now() / 1000) + 3600 });

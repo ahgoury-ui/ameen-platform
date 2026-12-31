@@ -12,7 +12,7 @@ A pack is what an industry adds to the engine: agents, actions, routing, rules, 
 | `fixtures/<name>.json` | Demonstration answers by action; `cases` give another answer for given arguments |
 | `routing.json` | Rules that come before scoring, in order. A rule with `"after": "rules"` is asked after all others, one with `"after": "patterns"` only when scoring finds no action ([0072](../decisions/0072-what-a-draft-may-take-over.md)) |
 | `rules.json` | A rule set for the policy module, to start a tenant from |
-| `workflows/<id>.json` | Steps: `collect`, `action`, `say`, `handoff`, `end` |
+| `workflows/<id>.json` | Steps that are followed one by one, see [Workflows](#workflows) |
 | `connections/<id>.json` | Templates of operations, mappings and masks, for a tenant that connects its own system |
 | `data/<name>.json` | Tables for the pack's hooks |
 | `evals/<id>.jsonl` | Evaluation cases, one a line |
@@ -111,6 +111,28 @@ A tenant can have four packs.
 
 `section(scope, name)` gives the rest of the content, each item with the `pack` it is from: `agents`, `routing`, `tools`, `workflows`, `rulebook`, `rules`, `disclosures`, `components`, `data-classes`, `knowledge`, `synonyms`, `connections`, `autonomy`, `retention`, `locales`. The `version` of a section is a digest of its content.
 
+## Workflows
+
+A workflow is a list of steps with a `start`, and the `patterns` of what a customer writes to begin it. Every step has an `id` and a `kind`. The runtime follows them; no model chooses a step ([0122](../decisions/0122-workflows-that-outlive-a-process.md)).
+
+| `kind` | Has | Meaning |
+|---|---|---|
+| `ask` | `slots`, `next`, `text`? | Asks the customer for each value. Format 2 calls it `collect` |
+| `action` | `action`, `arguments`, `next`, `onFailure`, `text`? | Requests one action, through policy and confirmation as always |
+| `approval` | `covers`, `within`, `next`, `onRefused`, `onExpired`, `text`? | A member of staff decides on the action step that `covers` names, with its values |
+| `wait` | `within`, `next`, `event`? with `onExpired`, `text`? | Goes on after a time. With an `event`: goes on when it is reported, and takes `onExpired` when it is not in time |
+| `notify` | `action`, `arguments`, `next` | Requests an action marked with `"notifies": true`. If it is not sent, the run goes on |
+| `branch` | `cases`, `next` | Takes the first case that holds, else `next` |
+| `say` | `text`, `next` | |
+| `handoff` | `queue`, `text`? | The last step: a person is needed |
+| `end` | `text`? | The last step |
+
+- `arguments` maps a slot to `{ "from": "/<step>/<name>" }` or `{ "value": … }`. `from` reads what an `ask` got or what an action answered.
+- A case is `{ "from", "op", "value", "next" }` with `eq`, `in`, `lt`, `lte`, `gt` or `gte`. **A comparison that cannot be made, because the value is missing or of another kind, ends the run as failed.** It is never taken as "no".
+- `within` is a time such as `30m`, `48h` or `3d`: at most 30 days for an approval and 90 for a wait.
+- `ask`, `approval`, `wait`, `notify`, `branch` and `notifies` need `"format": 3` in `pack.json`. A pack that uses none of them may stay at 2.
+- `notifies` is taken only on a write of the lowest risk with a slot bound to `customer.id`: who is told is never a value somebody gave.
+
 ## Tenant overlays
 
 ```json
@@ -123,6 +145,8 @@ A tenant can have four packs.
   }
 }
 ```
+
+`workflows.add` holds workflows of the tenant, whose ids start with `x-`, and `workflows.disable` names those of the pack it does not want. One of the pack cannot be edited. A server of a version before format 3 refuses an overlay with `workflows`: during a rollout, propose the first one when every node is new.
 
 An overlay holds at most 10,000 values and 250,000 characters. It adds (`custom.…` actions, routing rules, patterns, synonyms, masks, disclosures) or makes stricter. What would loosen the pack is refused, and so are other words for a pack's action. The list is in [0034](../decisions/0034-tenant-overlays.md).
 

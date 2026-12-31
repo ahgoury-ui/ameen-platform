@@ -3,7 +3,7 @@
  * behind the kernel's `PackRegistryPort`. See docs/guides/packs.md.
  */
 export { ADDED_PREFIX, PACK_FORMAT } from './format.js';
-export type { ActionDoc, AgentDoc, ConnectionDoc, DisclosureDoc, EvalSetDoc, FixtureDoc, Manifest, RoutingRule, SlotDoc, WorkflowDoc } from './format.js';
+export type { ActionDoc, AgentDoc, ConnectionDoc, DisclosureDoc, EvalSetDoc, FixtureDoc, Manifest, RoutingRule, SlotDoc, StepDoc, WorkflowDoc } from './format.js';
 export type { PackContent } from './content.js';
 export type { EvalCase, EvalDocument, EvalSet } from './evals.js';
 export { SIGNATURE_FILE, readPackFiles } from './files.js';

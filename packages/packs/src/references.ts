@@ -8,7 +8,7 @@ import { checkCases, checkSet, type Names } from './evals.js';
 import { ADDED_PREFIX, type ActionDoc, type ConnectionDoc, type SlotDoc } from './format.js';
 import { covers, meets, tokensOf, valuesAt, walkFields, type Path } from './pointer.js';
 import type { Issues } from './schema.js';
-import { checkWorkflows } from './workflows.js';
+import { checkFormat, checkWorkflows } from './workflows.js';
 
 /** The one data class that belongs to nobody. */
 const PUBLIC = 'public';
@@ -80,6 +80,8 @@ function checkAction(content: PackContent, action: ActionDoc, issues: Issues): v
   if (action.access === 'write' && action.riskTier !== 'low' && action.confirmation === 'never') issues.add(action.id, 'is a write above the lowest risk and never asks for confirmation');
   // Without a slot that the gateway fills, nothing says whose data it is, or a model would.
   if (action.dataClassification !== PUBLIC && !action.slots.some(({ bind }) => bind === 'customer.id')) issues.add(action.id, `is about a customer (dataClassification is not ${PUBLIC}) and has no slot bound to customer.id`);
+  // Who is told is never a value somebody gave, and a notification is sent without a yes to it.
+  if (action.notifies && (action.access !== 'write' || action.riskTier !== 'low' || !action.slots.some(({ bind }) => bind === 'customer.id'))) issues.add(action.id, 'notifies belongs to a write of the lowest risk with a slot bound to customer.id');
   const { personalFields = [], plainFields = [], ui } = action;
   const personal = new Set(personalFields.map(plain));
   for (const name of plainFields) if (personal.has(plain(name))) issues.add(action.id, `${name} is called personal and plain`);
@@ -222,6 +224,7 @@ export function checkReferences(content: PackContent, options: CheckOptions, iss
   checkConnections(content, actions, options.shipped, issues);
   checkWorkflows(content, actions, issues);
   if (!options.shipped) return;
+  checkFormat(content, issues);
   // Not for a tenant: a rule about an action it disabled decides nothing.
   checkRules(content, actions, issues);
   for (const id of actions.keys()) if (id.startsWith(ADDED_PREFIX)) issues.add(id, `may not start with ${ADDED_PREFIX}, which is for the actions of tenants`);

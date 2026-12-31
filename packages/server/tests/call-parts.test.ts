@@ -1,13 +1,13 @@
 /** The parts of a call by themselves, where a running server would hide which of two guards held: the digits over a store that forgets nothing, and what one step makes of an answer. Decision 0126. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Script, createContext } from 'node:vm';
+import { spokenLine } from '@ameen/channels';
 import { ErrorCodes, PlatformError, cryptoRegistry, tenantScope, type KeyValueStore, type Principal, type TurnRequest, type TurnResponse } from '@ameen/kernel';
 import { CODE_MS, createCodes, type CodesDeps } from '../src/calls/codes.js';
 import { createRecords, type Call, type CallerIn } from '../src/calls/record.js';
 import { Steps, type StepsDeps } from '../src/calls/steps.js';
 import { Talk, type StepOf, type TalkDeps } from '../src/calls/talk.js';
-import { spokenLine } from '@ameen/channels';
-import { MASKS, inTime } from '../../../tools/tests/in-time.js';
 
 const scope = tenantScope('demo-shop');
 const customer: Principal = { kind: 'customer', tenantId: scope.tenantId, id: 'cust-1', roles: [], scopes: [], authLevel: 'step_up', authenticatedAt: '2026-01-01T00:00:00.000Z', accessLabels: ['members'] } as Principal;
@@ -269,10 +269,11 @@ test('an answer about signing in, or one that rests on nothing, leaves whoever l
 });
 
 test('two thousand signs that hide a number, from a member of staff or in the notice of the tenant, hold no step of a call', async () => {
-  for (const signs of MASKS) {
+  for (const one of ['*', '•', 'x', 'X', '*x', '**** ', 'xxxx-', '**x- ']) {
+    const signs = one.repeat(2000).slice(0, 2000).trim();
     const text = `${signs} 99.50`;
-    // By itself first: this can be stopped, and a step of a call cannot.
-    inTime(() => spokenLine(text, 'en', 'linkCall'));
+    // By itself first, and stopped after ten seconds, also inside one regular expression: a step of a call cannot be stopped.
+    new Script('run()').runInContext(createContext({ run: () => void spokenLine(text, 'en', 'linkCall') }), { timeout: 10_000 });
     const { step } = talking(answer({ handoff: { state: 'taken', messages: [{ id: 'm', from: 'person', name: 'Desk', text, at: '' }] } }));
     const first = await new Talk({ notices: async () => [{ locale: 'en', text }] } as unknown as TalkDeps).firstWords(scope);
     for (const say of [(await step({ kind: 'words', text: 'hello', certainty: 0.9 })).say, first]) assert.ok(say.some((item) => item.kind === 'say' && /99\.50\.$/.test(item.text)), signs.slice(0, 8));

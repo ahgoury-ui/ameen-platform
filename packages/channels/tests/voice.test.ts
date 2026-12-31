@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TurnResponse } from '@ameen/kernel';
 import { MOST_AT_ONCE, allVoiceWords, figuresOf, saysGoOn, spokenLine, spokenOf } from '../src/index.js';
-import { MASKS, inTime } from '../../../tools/tests/in-time.js';
+import { MASKS, inTime } from './in-time.js';
 
 const answer = (text: string, more: Partial<TurnResponse> = {}): TurnResponse => ({
   tenantId: 'demo-bank', sessionId: 's', turnId: 't', status: 'answered', locale: 'en', text, ui: [], citations: [], receiptIds: [], strategyLevel: 'L1',

@@ -17,4 +17,12 @@ export const enChannels = {
   'a.voiceOff': 'Turn it off now', 'h.voiceOff': 'At once, without a second person. Nothing more is heard or spoken, and customers go on in writing. To turn it on again takes two people.',
   'l.speechProvider': 'Speech provider', 'h.speechProvider': 'One of the names listed on this page. “offline” is for trying it out and understands no real voice.',
   'l.speechChoices': 'Providers that may have your data', 'l.minutesPerDay': 'Minutes a day', 'h.minutesPerDay': 'Heard and spoken, for all customers together. When they are used up, customers go on in writing until the next day.',
+  's.calls': 'Telephone', 'i.calls': 'Customers call a number of yours and talk to the same assistant, under the same rules. It is off until two people have decided it.',
+  's.callsChannel': 'Calls', 'h.callsChannel': 'The provider of the line asks at the first address below what to say, after each thing a caller says or presses. It signs each request.',
+  'a.setCalls': 'Ask for the telephone', 'h.setCalls': 'A second person decides, who is responsible for privacy, and approves the words below. Only the place of the secret goes in here, never the secret.',
+  'a.callsOff': 'Turn it off now', 'h.callsOff': 'At once, without a second person. No call is taken, and one that goes on ends at its next step. To turn it on again takes two people.',
+  'l.callNumber': 'Number that is called', 'h.callNumber': 'Your own number at the provider, with the code of its country, in digits.',
+  'l.answerPath': 'Address for calls, below your own', 'l.eventPath': 'Address for events, below your own',
+  'l.signatureSecretRef': 'Where the signature secret lies', 'h.signatureSecretRef': 'The secret with which the provider signs its requests. A reference such as env:NAME, as the operator has arranged it for you.',
+  'h.callMinutes': 'All calls of a day together. When they are used up, a call ends with a sentence, and no more are taken until the next day.',
 } as const;

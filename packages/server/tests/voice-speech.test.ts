@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { voiceWords } from '@ameen/channels';
-import { cryptoRegistry, tenantScope, type SpeechPort } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, cryptoRegistry, tenantScope, type SpeechPort } from '@ameen/kernel';
 import type { Visit } from '../src/http/enter.js';
 import { parseOperatorSettings } from '../src/settings.js';
 import { madeUpSound, saidIn } from '../src/voice/offline.js';
-import { createVoice, type VoiceDeps, type VoiceVisits } from '../src/voice/index.js';
+import { FIXED_KEPT, createVoice, type VoiceDeps, type VoiceVisits } from '../src/voice/index.js';
 import { ONE_CUSTOMER_MINUTES, createMinutes } from '../src/voice/minutes.js';
+import { createProofs } from '../src/voice/proof.js';
 import { certaintyOf } from '../src/voice/over-http.js';
 import { VOICE_PASSES } from '../src/voice/settings.js';
 import { speakersOf } from '../src/voice/speakers.js';
@@ -129,4 +130,45 @@ test('of a provider that fails nothing it was given is in the log, and a certain
   await assert.rejects(voice.listen(visit, body));
   assert.equal(logged.length, 1);
   assert.equal(JSON.stringify(logged).includes('4111'), false);
+});
+
+test('a sentence of ours is asked for once, however many tenants speak; the one that was not wanted for longest makes way', async () => {
+  let asked = 0;
+  const port: SpeechPort = { features: { hears: true, speaks: true, certainty: true }, hear: async () => ({ text: '' }), speak: async () => ((asked += 1), { type: 'audio/wav', bytes: new Uint8Array() }) };
+  let tenant = 0;
+  const voice = createVoice({
+    speakers: [{ name: 'near', inside: true, port }], kv: { get: async () => ({ version: 1, value: { provider: 'near', minutesPerDay: 60, on: true, changedAt: '' } }), increment: async () => 0 }, crypto: cryptoRegistry, clock: { now: () => 0 }, log: () => undefined, requiredConsent: [], mayCallModel: async () => true, keys: { digest: async () => 'hmac-sha-256:x' },
+  } as unknown as VoiceDeps).forVisits({ sessions: { check: async () => undefined, agreed: async () => true }, localeOf: () => 'en', disclosureOf: async () => `notice of tenant ${tenant}`, onLimit: () => undefined } as unknown as VoiceVisits);
+  const visit = { scope: tenantScope('demo-shop'), address: '192.0.2.1', principal: { kind: 'customer', id: 'anonymous', authLevel: 'anonymous' } } as unknown as Visit;
+  const notice = async (of: number): Promise<number> => {
+    tenant = of;
+    const before = asked;
+    await voice.speak(visit, { sessionId: `s_${'a'.repeat(43)}`, say: 'notice' });
+    return asked - before;
+  };
+  for (let of = 0; of < FIXED_KEPT; of += 1) assert.equal(await notice(of), 1);
+  assert.equal(await notice(0), 0, 'kept, and wanted again');
+  assert.equal(await notice(FIXED_KEPT), 1);
+  assert.deepEqual([await notice(0), await notice(2), await notice(1)], [0, 0, 1], 'only the oldest went');
+});
+
+test('when the store fails while a proof is looked up or used up, the message is refused and the proof is not spent', async () => {
+  const scope = tenantScope('demo-shop');
+  const kept = new Map<string, string>();
+  let fails = '';
+  const down = (what: string): void => {
+    if (fails === what) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'the store is down');
+  };
+  const proofs = createProofs({
+    crypto: cryptoRegistry, now: () => 0, keys: { digest: async (_scope: unknown, _purpose: string, value: string) => `hmac-sha-256:${cryptoRegistry.hash('sha-256', value).value}` },
+    kv: { get: async (_scope: unknown, _name: string, at: string) => (down('get'), kept.has(at) ? { version: 1, value: kept.get(at) } : undefined), set: async (_scope: unknown, _name: string, at: string, value: string) => (down('set'), void kept.set(at, value)) },
+  } as unknown as Parameters<typeof createProofs>[0]);
+  const spoken = { sessionId: 's', text: 'yes', certainty: 0.9 };
+  const proof = await proofs.make(scope, spoken);
+  const check = (): Promise<void> => proofs.check(scope, { sessionId: 's', text: 'yes', heard: { certainty: 0.9 }, proof, idempotencyKey: 'k' }, async () => true);
+  for (fails of ['get', 'set']) await assert.rejects(check(), { code: 'unavailable' }, fails);
+  assert.equal(kept.size, 0);
+  fails = '';
+  await check();
+  await check();
 });

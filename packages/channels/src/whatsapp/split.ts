@@ -65,6 +65,8 @@ function forced(text: string, max: number): Place {
   const joined = (at: number): boolean => /[\uD800-\uDBFF]/.test(text[at - 1] as string) || /^[\p{M}\u200d\ufe0f]/u.test(text.slice(at, at + 2));
   let at = max;
   while (at > 1 && joined(at)) at -= 1;
+  // Signs without an end that all belong to the one before are no sign of anybody's language. They are cut by length, and only never between the halves of one.
+  if (at === 1 && joined(at)) at = /[\uD800-\uDBFF]/.test(text[max - 1] as string) ? max - 1 : max;
   let apart = at;
   while (apart > 1 && (joined(apart) || /[\p{N}.,\u066b\u066c]/u.test(text[apart - 1] as string) || NUMBER.test(text[apart] as string))) apart -= 1;
   const end = apart > 1 ? apart : at;

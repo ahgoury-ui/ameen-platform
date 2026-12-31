@@ -81,6 +81,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Requests for a person | `/cases`, `/cases/:id`, and `take`, `message`, `suggestions`, `note`, `still`, `put-back` and `end` below one; the queues: `/handoff`, `/handoff/changes`, `/handoff/off` |
 | WhatsApp | `/whatsapp`, `/whatsapp/changes`, `/whatsapp/off`, `/whatsapp/number` (guide [WhatsApp](whatsapp.md)) |
 | Voice | `/voice`, `/voice/changes`, `/voice/off` (guide [Voice](voice.md)) |
+| Telephone | `/calls`, `/calls/changes`, `/calls/off` (guide [Telephone](telephone.md)) |
 | People's data | `/consent`, `/data-requests`, `/retention` |
 | Audit | `/audit` |
 | Security events to a SIEM | `/security-export`; guide [Security events](security-export.md) |

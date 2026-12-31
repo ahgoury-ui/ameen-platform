@@ -9,6 +9,7 @@ import { cryptoRegistry, type Clock, type StoragePort } from '@ameen/kernel';
 import { usageSource, usageTarget, type ModelGateway } from '@ameen/model-gateway';
 import { createDecisionFacts, limitsSource, type DecisionFacts } from '@ameen/policy';
 import type { Keeping, Trust } from '@ameen/trust';
+import type { Calls } from './calls/index.js';
 import { errorFields, type Log } from './log.js';
 import { sessionsSource } from './sessions.js';
 import type { WhatsApp } from './whatsapp/index.js';
@@ -24,12 +25,12 @@ export function decisionFactsOf({ storage, trust, clock, log }: { readonly stora
   });
 }
 
-export function keepingOf({ storage, models, gateway, runtime, facts, whatsapp }: { readonly whatsapp: Pick<WhatsApp, 'source'>; readonly facts: Pick<DecisionFacts, 'source' | 'target'>; readonly storage: StoragePort; readonly models: Pick<ModelGateway, 'usage'>; readonly gateway: Pick<ActionGateway, 'personal'>; readonly runtime: Pick<AgentRuntime, 'personal'> }): Required<Keeping> {
+export function keepingOf({ storage, models, gateway, runtime, facts, whatsapp, calls }: { readonly calls: Pick<Calls, 'source'>; readonly whatsapp: Pick<WhatsApp, 'source'>; readonly facts: Pick<DecisionFacts, 'source' | 'target'>; readonly storage: StoragePort; readonly models: Pick<ModelGateway, 'usage'>; readonly gateway: Pick<ActionGateway, 'personal'>; readonly runtime: Pick<AgentRuntime, 'personal'> }): Required<Keeping> {
   const { source, targets, turnsOf } = runtime.personal;
   return {
     // What only counts comes before the conversations: it is found by the turns of the person, which go with those. The
     // conversations come before the actions, so that a turn that runs has ended when its actions are looked for.
-    sources: [usageSource(models.usage, turnsOf), limitsSource({ kv: storage.kv, crypto: cryptoRegistry }), source, whatsapp.source, ...gateway.personal, facts.source, sessionsSource({ storage, crypto: cryptoRegistry })],
+    sources: [usageSource(models.usage, turnsOf), limitsSource({ kv: storage.kv, crypto: cryptoRegistry }), source, whatsapp.source, calls.source, ...gateway.personal, facts.source, sessionsSource({ storage, crypto: cryptoRegistry })],
     targets: [...targets, usageTarget(models.usage), facts.target],
     turnsOf,
   };

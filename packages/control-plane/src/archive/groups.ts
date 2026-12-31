@@ -11,7 +11,7 @@ const TAKEN: readonly string[] = [
   'identity.agents', 'identity.api-key-use', 'identity.assignments', 'identity.exchanges', 'identity.hosts', 'identity.issuers', 'identity.issuer-slots', 'identity.settings',
   'knowledge.answers', 'knowledge.sources', 'model.budget', 'model.settings', 'model.usage',
   'packs.overlays', 'packs.overlays.drafts', 'policy.active', 'policy.break-glass', 'policy.changes', 'policy.facts', 'policy.rule-sets',
-  'runtime.cases', 'runtime.handoff', 'runtime.runs', 'runtime.switches', 'server.security_export', 'server.settings', 'server.voice', 'server.whatsapp',
+  'runtime.cases', 'runtime.handoff', 'runtime.runs', 'runtime.switches', 'server.calls.settings', 'server.security_export', 'server.settings', 'server.voice', 'server.whatsapp',
   'trust.consent.active', 'trust.consent.records', 'trust.consent.versions', 'trust.requests',
 ];
 
@@ -19,6 +19,7 @@ const KEYS = 'It could be used to act for somebody, and is worth nothing outside
 const SHORT = 'It is gone within a day, and it holds what a customer needs to say yes to an action.';
 const INDEX = 'It only finds other things that are here, and names people by a digest.';
 const LINE = 'It holds what somebody writes from a telephone, or their number, for the days in which it is needed to answer them. What was said and done is in the turns, the cases and the ledger.';
+const CALL = 'It holds what a call needs to go on, for as long as it lasts. What was said and done is in the turns, the cases and the ledger.';
 const PASSING = 'Work or a count of the moment, which ends by itself.';
 const AGAIN = 'It is made again from what is here.';
 const LEFT: Readonly<Record<string, string>> = {
@@ -30,6 +31,7 @@ const LEFT: Readonly<Record<string, string>> = {
   'connect.plans': 'Changes that wait for a decision, in full. What was decided is in policy.changes.',
   'control.bundles': 'Files that were handed in and wait for a decision. What is in force is here.',
   'knowledge.vectors.*': AGAIN, 'model.cache': AGAIN,
+  'server.calls': CALL, 'server.calls.codes': KEYS, 'server.calls.linked': INDEX,
   'server.whatsapp.people': LINE, 'server.whatsapp.inbox': LINE, 'server.whatsapp.signins': KEYS, 'server.whatsapp.numbers': INDEX, 'server.whatsapp.linked': INDEX,
   'server.whatsapp.lines': PASSING, 'server.whatsapp.seen': PASSING, 'server.whatsapp.busy': PASSING, 'server.whatsapp.sent': PASSING,
   'trust.state': 'How far the platform has checked its own ledger.',

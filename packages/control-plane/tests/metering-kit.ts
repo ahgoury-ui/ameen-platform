@@ -65,6 +65,10 @@ export interface Office {
   recount(tenant?: string): Promise<Recount>;
   records(tenant?: string): Promise<readonly LedgerRecord[]>;
   invoices(): Promise<readonly Invoice[]>;
+  /** The ledger as it is exported. */
+  exported(): Promise<string[]>;
+  /** Takes away what is older, as retention does. */
+  purge(before: number): Promise<unknown>;
 }
 
 const tenantOf = (id: string): Tenant => ({ id: id as TenantId, displayName: id, mode: 'demo', status: 'active', residency: { restrict: false, home: 'home-1', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en'], packIds: ['generic'], privacy: { anonymiseModelInput: true }, createdAt: new Date(JANUARY).toISOString(), updatedAt: new Date(JANUARY).toISOString() });
@@ -128,6 +132,12 @@ export async function office(): Promise<Office> {
       return recounter.finish();
     },
     records: async (tenant = 'demo-shop') => (await inside(() => ledger.read(tenantScope(tenant), { limit: 1000 }), tenant)).records,
+    exported: () => inside(async () => {
+      const lines: string[] = [];
+      for await (const line of ledger.export(SHOP)) lines.push(line);
+      return lines;
+    }),
+    purge: (before) => inside(() => ledger.purge(SHOP, { before: new Date(before).toISOString() })),
     invoices: async () => (await documents.query<JsonObject>(HOME, INVOICES, { limit: 100 })).items.map(({ value }) => value as unknown as Invoice),
   };
   return made;

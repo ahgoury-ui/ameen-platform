@@ -6,7 +6,7 @@
 import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, type Clock, type Digest, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
 import { addAmounts, type ModelGateway } from '@ameen/model-gateway';
 import {
-  MODELS_COUNTED, Marks, NO_COUNT, PERIOD_CLOSED, count, endOf, figuresIn, nameOfPlan, openPeriod, periodAfter, periodOf, planFor, turnInQuestion,
+  MODELS_COUNTED, Marks, NO_COUNT, PERIOD_CLOSED, count, endOf, figuresIn, openPeriod, periodAfter, periodOf, periodStatement, turnInQuestion,
   type AuditLedger, type Closing, type CountState, type Figures, type LedgerRecord, type ModelsCounted, type PlanSet,
 } from '@ameen/trust';
 
@@ -83,7 +83,7 @@ class Counting implements Meter {
   }
 
   /** The first statement about a period that holds is the only one. Its document is written before the count goes past it, and never again. */
-  async #keepPeriod(scope: TenantScope, { period, sequence, hash, figures, recordedAt }: Closing, set: PlanSet | undefined): Promise<void> {
+  async #keepPeriod(scope: TenantScope, { period, sequence, hash, figures, recordedAt, set }: Closing): Promise<void> {
     const closed: ClosedPeriod = { period, closedAt: recordedAt, sequence, hash, figures, set: set ?? null };
     await this.#documents.put(scope, METERING, `period:${period}`, { kind: 'period', ...closed } as unknown as JsonObject, { ifVersion: 0 }).catch((error: unknown) => {
       if (!isConflict(error)) throw error;
@@ -108,7 +108,7 @@ class Counting implements Meter {
       marks.add(record);
       if (asked) await this.#reach(scope, marks, asked.since, first);
       const next = count(state, record, marks.all);
-      if (next.closing && next.closing.as !== 'passed_over') await this.#keepPeriod(scope, next.closing, planFor(state, next.closing.period));
+      if (next.closing && next.closing.as !== 'passed_over') await this.#keepPeriod(scope, next.closing);
       state = next.state;
     }
     return state;
@@ -172,7 +172,7 @@ class Counting implements Meter {
     if (tally.calls > 0) await this.#append(scope, MODELS_COUNTED, `period:${period}`, { period, ...tally });
     const { state, complete } = await this.refresh(scope);
     if (!complete || openPeriod(state) !== period) return complete;
-    await this.#append(scope, PERIOD_CLOSED, `period:${period}`, { period, through: state.after, figures: figuresIn(state, period), plan: nameOfPlan(planFor(state, period)), ...(final ? { final } : {}) });
+    await this.#append(scope, PERIOD_CLOSED, `period:${period}`, { ...periodStatement(state, period), ...(final ? { final } : {}) });
     return (await this.refresh(scope)).complete;
   }
 

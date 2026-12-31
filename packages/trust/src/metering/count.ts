@@ -36,10 +36,6 @@ export interface PlanSet {
   /** The decision of two people it came from. */
   readonly change?: string;
 }
-export interface PlanName {
-  readonly id: string;
-  readonly version: number;
-}
 
 export interface CountState {
   /** The last record that is counted. */
@@ -70,7 +66,11 @@ export interface Closing {
   /** `closed`: its figures are the count. `stated`: the records it is about are not all there, so it is taken as signed. `passed_over`: something came in between, or it is wrong. */
   readonly as: 'closed' | 'stated' | 'passed_over';
   readonly figures: Figures;
-  readonly plan: PlanName | null;
+  /** The plan it is charged by, whole. */
+  readonly set?: PlanSet;
+  /** The plans it states, and the record that decided on them last. */
+  readonly plans: readonly PlanSet[];
+  readonly planAt: number;
   /** The last record that its writer had counted. */
   readonly through: number;
   readonly recordedAt: string;
@@ -164,7 +164,6 @@ export function planFor(state: Pick<CountState, 'plans'>, period: string): PlanS
   const set = state.plans.findLast(({ from }) => from <= period);
   return set?.plan ? set : undefined;
 }
-export const nameOfPlan = (set: PlanSet | undefined): PlanName | null => (set?.plan ? { id: String(set.plan['id']), version: Number(set.plan['version']) } : null);
 
 /**
  * A later decision takes the place of what was decided before it for the same time on. Each names
@@ -179,27 +178,37 @@ function plan(state: CountState, record: LedgerRecord): CountState {
   return { ...state, plans: [...state.plans.filter((one) => one.from < first), set], planAt: record.sequence };
 }
 
+/** What a statement says of a period: what was used, and under which plans. */
+export type Stated = Pick<Closing, 'figures' | 'plans' | 'planAt'>;
+export const isCountOf = (one: Stated, other: Stated): boolean => one.planAt === other.planAt && canonicalJson(one.figures) === canonicalJson(other.figures) && canonicalJson(one.plans) === canonicalJson(other.plans);
+/** The statement that closes a period, as a count has it. */
+export const periodStatement = (state: CountState, period: string): JsonObject => ({ period, through: state.after, figures: figuresIn(state, period), plans: state.plans, planAt: state.planAt }) as unknown as JsonObject;
+
 function closing(state: CountState, record: LedgerRecord): { readonly state: CountState; readonly closing?: Closing } {
-  const { period, figures, plan: named, through } = dataOf(record);
-  if (!isPeriod(period) || typeof figures !== 'object' || figures === null) return { state };
-  const stated = { period, sequence: record.sequence, hash: record.hash, figures: figures as unknown as Figures, plan: (named ?? null) as unknown as PlanName | null, through: wholeOf(through), recordedAt: record.recordedAt };
+  const { period, figures, plans, planAt, through } = dataOf(record);
+  if (!isPeriod(period) || typeof figures !== 'object' || figures === null || !Array.isArray(plans) || !plans.every((one) => isPeriod((one as JsonObject | null)?.['from']))) return { state };
+  const stated = { period, sequence: record.sequence, hash: record.hash, figures: figures as unknown as Figures, plans: plans as unknown as readonly PlanSet[], planAt: wholeOf(planAt), through: wholeOf(through), recordedAt: record.recordedAt };
   const unseen = state.part !== undefined && period <= state.part;
   if ((state.open !== undefined || !unseen) && period !== state.open) return { state, closing: { ...stated, as: 'passed_over' } };
-  const same = canonicalJson(figures) === canonicalJson(figuresIn(state, period)) && canonicalJson(stated.plan) === canonicalJson(nameOfPlan(planFor(state, period)));
+  const same = isCountOf(stated, { figures: figuresIn(state, period), plans: state.plans, planAt: state.planAt });
   if (!unseen && !same) return { state, closing: { ...stated, as: 'passed_over' } };
   const open = periodAfter(period);
   const { part, ...rest } = state;
-  const kept = state.plans.findLastIndex(({ from }) => from <= open);
+  // The records that set the plan may be gone with the others: then the statement is all there is of it.
+  const now = unseen ? stated : state;
+  const kept = now.plans.findLastIndex(({ from }) => from <= open);
+  const set = planFor(now, period);
   return {
     state: {
       ...rest,
       ...(part !== undefined && open <= part ? { part } : {}),
       open,
       months: Object.fromEntries(Object.entries(state.months).filter(([month]) => month > period)),
-      plans: state.plans.slice(Math.max(kept, 0)),
+      plans: now.plans.slice(Math.max(kept, 0)),
+      planAt: now.planAt,
       noted: state.noted.filter((note) => note.slice(0, 7) > period),
     },
-    closing: { ...stated, as: unseen ? 'stated' : 'closed' },
+    closing: { ...stated, ...(set ? { set } : {}), as: unseen ? 'stated' : 'closed' },
   };
 }
 

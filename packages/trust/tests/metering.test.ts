@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@ameen/kernel';
-import { Marks, NO_COUNT, NO_FIGURES, Recounter, count, figuresIn, planFor, turnInQuestion, type CountState, type Closing, type LedgerRecord } from '../src/index.js';
+import { Marks, NO_COUNT, NO_FIGURES, Recounter, count, figuresIn, periodStatement, planFor, turnInQuestion, type CountState, type Closing, type LedgerRecord } from '../src/index.js';
 
 const JANUARY = Date.parse('2027-01-10T10:00:00.000Z');
 const HOUR = 3_600_000;
@@ -49,7 +49,7 @@ class Records {
   }
   close(period: string, more: JsonObject = {}): LedgerRecord {
     const { state } = this.counted();
-    return this.entry('metering.period.closed', { period, through: state.after, figures: figuresIn(state, period) as unknown as JsonObject, plan: null, ...more });
+    return this.entry('metering.period.closed', { ...periodStatement(state, period), ...more });
   }
   recount(): ReturnType<Recounter['finish']> {
     const recounter = new Recounter();
@@ -153,7 +153,7 @@ test('a statement that something slipped in front of is passed over, and the nex
   records.now = Date.parse('2027-02-01T01:30:00.000Z');
   const { state } = records.counted();
   records.left('t1');
-  records.entry('metering.period.closed', { period: '2027-01', through: state.after, figures: figuresIn(state, '2027-01') as unknown as JsonObject, plan: null });
+  records.entry('metering.period.closed', { ...periodStatement(state, '2027-01') });
   assert.equal(records.counted().state.open, '2027-01');
   assert.deepEqual([records.recount().ok, records.recount().notices.length], [true, 1], 'it was right when it was counted, and is no wrong statement');
   records.close('2027-01');
@@ -170,17 +170,29 @@ test('a statement that differs from the records is found by the check', () => {
   assert.deepEqual(wrong.map(({ period, stated, counted }) => [period, stated.turns, counted.turns]), [['2027-01', 2, 1]]);
 });
 
+test('a statement that ends a month early and that something slipped in front of is no wrong one', () => {
+  const records = new Records();
+  records.turn('t1');
+  const { state } = records.counted();
+  records.turn('t2');
+  records.entry('metering.period.closed', { ...periodStatement(state, '2027-01'), final: true });
+  records.close('2027-01', { final: true });
+  const { ok, periods } = records.recount();
+  assert.deepEqual([ok, periods.map(({ figures }) => figures.turns)], [true, [2]]);
+});
+
 test('a statement that names another plan than the ledger is found as well', () => {
   const records = new Records();
   records.entry('metering.plan.set', { from: '2027-01', plan: { id: 'small', version: 1 }, over: 0 });
   records.now = Date.parse('2027-02-01T01:30:00.000Z');
-  records.close('2027-01', { plan: { id: 'small', version: 2 } });
+  records.close('2027-01', { plans: [{ from: '2027-01', plan: { id: 'small', version: 2 } }] });
   assert.equal(records.recount().ok, false);
 });
 
 test('without its first records a period is taken as signed, and the one after it is counted again', () => {
   const records = new Records();
-  records.turn('t1');
+  // The plan was set in a record that is gone: the statement has it whole, and what comes later can still be charged.
+  records.entry('metering.plan.set', { from: '2027-01', plan: { id: 'small', version: 1 }, over: 0 });
   records.turn('t2');
   records.now = Date.parse('2027-02-01T01:30:00.000Z');
   records.close('2027-01');
@@ -189,7 +201,7 @@ test('without its first records a period is taken as signed, and the one after i
   records.close('2027-02');
   records.all.shift();
   const { ok, periods, notices } = records.recount();
-  assert.deepEqual([ok, periods.map(({ period, as, figures }) => [period, as, figures.turns])], [true, [['2027-01', 'stated', 2], ['2027-02', 'closed', 1]]]);
+  assert.deepEqual([ok, periods.map(({ period, as, figures, set }) => [period, as, figures.turns, set?.plan?.['id']])], [true, [['2027-01', 'stated', 1, 'small'], ['2027-02', 'closed', 1, 'small']]]);
   assert.match(notices[0] ?? '', /cannot be counted again/);
 });
 

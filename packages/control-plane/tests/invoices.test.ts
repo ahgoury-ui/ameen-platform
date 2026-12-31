@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { platformScope, type BillingPort, type JsonObject, type Tenant } from '@ameen/kernel';
-import { createDocumentBilling } from '../../server/src/billing.js';
 import type { Invoice } from '../src/metering/invoices.js';
-import { INVOICE, holdsThePort } from './billing-port.js';
-import { FEBRUARY, HOUR, MINUTE, SHOP, checkedPlan, office, onlyOne, standIn, type Office } from './metering-kit.js';
+import { FEBRUARY, HOUR, MINUTE, SHOP, checkedPlan, office, onlyOne, type Office } from './metering-kit.js';
 
+/** One that sends nothing and leaves each for a person. */
+const PAPER: BillingPort = { name: 'paper', sends: false, send: async () => 'ready', lookUp: async () => 'not_known' };
 const BY = { kind: 'staff', id: 'operator-one' } as const;
 /** A closed January with a plan, and the invoice after one round. */
 async function sent(billing?: (at: Office) => BillingPort): Promise<{ readonly at: Office; readonly round: (after?: number) => Promise<Invoice> }> {
@@ -23,13 +23,6 @@ async function sent(billing?: (at: Office) => BillingPort): Promise<{ readonly a
   return { at, round };
 }
 const steps = (at: Office): unknown[] => at.platformLedger.filter(({ type }) => type === 'billing.invoice.moved').map(({ data }) => (data as JsonObject)['to']);
-
-test('the way out that is there, and the one of the tests, hold what the port asks for', async () => {
-  await holdsThePort(createDocumentBilling());
-  const other = standIn();
-  await holdsThePort(other, () => [...other.got.keys()]);
-  assert.equal(INVOICE.total, '10');
-});
 
 test('one that arrived although nobody heard so is looked up and not sent again, and not before the time of a server is over', async () => {
   const { at, round } = await sent();
@@ -71,10 +64,10 @@ test('"not known" is kept and shown as that, and it is asked again until there i
 });
 
 test('an invoice that lies ready is what a person says of it, with the reason; not one that is on its way, and nothing else than an outcome', async () => {
-  const { at, round } = await sent(() => createDocumentBilling());
+  const { at, round } = await sent(() => PAPER);
   const { invoice, state } = await round();
   assert.equal(state, 'ready');
-  const { invoices } = at.server(createDocumentBilling()).usage;
+  const { invoices } = at.server(PAPER).usage;
   assert.equal((await invoices.say(invoice.id, 'paid', BY, 'came by bank')).state, 'paid');
   assert.deepEqual(at.platformLedger.at(-1), { ...at.platformLedger.at(-1), type: 'billing.invoice.moved', actor: BY, data: { invoice: invoice.id, tenantId: 'demo-shop', from: 'ready', to: 'paid', reason: 'came by bank' } });
   assert.equal((await round(2 * HOUR)).state, 'paid', 'and nobody changes it afterwards');

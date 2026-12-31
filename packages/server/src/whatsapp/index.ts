@@ -1,10 +1,10 @@
 /** The WhatsApp channel of the server, put together: what is kept, what is done by jobs, and what is sent. Decision 0124; how to set it up: docs/guides/whatsapp.md. */
 import type { Outbound } from '@ameen/action-gateway';
 import type { AgentRuntime } from '@ameen/agent-runtime';
-import { answerChallenge, checkSignature, createWhatsAppChannel, readNotice, type Incoming } from '@ameen/channels';
+import { answerChallenge, checkSignature, createWhatsAppChannel, readNotice, words, type Incoming, type OutMessage } from '@ameen/channels';
 import type { Identity } from '@ameen/identity';
 import {
-  ErrorCodes, PlatformError, currentTenant, isLineId, isoTimestamp, type AuditLedgerPort, type Clock, type CryptoRegistry, type DataSubjectSource, type ErasurePort, type KeyValueStore, type LocalizedText, type OutboundPort, type PackRegistryPort, type StoragePort, type TenantKeysPort, type TenantScope, type TurnRequest, type TurnRunnerPort,
+  ErrorCodes, PlatformError, currentTenant, isLineId, isoTimestamp, personKey, type AuditLedgerPort, type Clock, type CryptoRegistry, type DataSubjectSource, type ErasurePort, type KeyValueStore, type LocalizedText, type OutboundPort, type PackRegistryPort, type StoragePort, type TenantKeysPort, type TenantScope, type TurnRequest, type TurnRunnerPort,
 } from '@ameen/kernel';
 import type { Secrets } from '@ameen/model-gateway';
 import type { Trust } from '@ameen/trust';
@@ -63,7 +63,7 @@ export interface WhatsApp {
   readonly webhook: string;
   /** The provider asks whether the address is ours. */
   challenge(scope: TenantScope, query: URLSearchParams): Promise<string | undefined>;
-  /** Keeps what a signed notice holds. Rejects with `unauthenticated` for any other, and with `not_found` while the channel is off. */
+  /** Keeps what a signed notice holds. Rejects with `unauthenticated` for any other, and with `tenant_missing`, as at a host of nobody, while the channel is off. */
   take(scope: TenantScope, host: string, bytes: Uint8Array, signature: string | undefined): Promise<Taken>;
   run(scope: TenantScope, lineKey: string): Promise<Ran>;
   readonly outbound: OutboundPort;
@@ -80,7 +80,7 @@ const MINUTE = 60_000;
 const PER_MINUTE = 60;
 const RATE = 'server.rate';
 const AT_ONCE = 16;
-const off = (): PlatformError => new PlatformError(ErrorCodes.NOT_FOUND, 'whatsapp: the channel is off');
+const off = (): PlatformError => new PlatformError(ErrorCodes.TENANT_MISSING, 'whatsapp: the channel is off');
 
 interface Entry {
   readonly kv: KeyValueStore;
@@ -146,9 +146,14 @@ export function createWhatsApp(deps: WhatsAppDeps): WhatsApp {
   const answers = createAnswers({ packs: deps.packs, consent: trust.consent, requiredConsent: deps.requiredConsent, cardId: () => crypto.randomToken(16) });
   const channel = createWhatsAppChannel({ crypto });
   const turns: ReturnType<WhatsAppDeps['runtime']> = { run: (scope, request) => runtime().run(scope, request), stream: (scope, request) => runtime().stream(scope, request), messages: (scope, asked) => runtime().messages(scope, asked) };
-  const talk = createTalk({ runtime: turns, channel, consent: trust.consent, people, signing, answers, sent: (scope, ref) => sender.get(scope, ref), release: (scope, line) => inbox.release(scope, line), linkTo, now });
+  const offer = async (scope: TenantScope, line: string, person: Person, why?: string): Promise<readonly OutMessage[]> => {
+    const address = await linkTo(scope, person);
+    const code = address && (await signing.offer(scope, line));
+    return address && code !== undefined ? answers.signIn(person, address(code), why) : [];
+  };
+  const talk = createTalk({ runtime: turns, channel, consent: trust.consent, people, signing, answers, sent: (scope, ref) => sender.get(scope, ref), release: (scope, line) => inbox.release(scope, line), give: (scope, line, to) => inbox.give(scope, line, to), offer, digestOf: (scope, id) => personKey(crypto, scope, id), now });
   const run = createRun({
-    settings, people, inbox, sender, talk, tenant: currentTenant, erasures: trust.erasures, ledger, clock, leaseMs: deps.leaseMs, digest,
+    settings, people, inbox, sender, signing, talk, waits: (scope, line, person) => offer(scope, line, person, words('waits', person.locale)), tenant: currentTenant, erasures: trust.erasures, ledger, clock, leaseMs: deps.leaseMs, digest,
     given: async (scope, line, person, after) => {
       const { id, authLevel } = callerOf(scope, line, person, now());
       return runtime().messages(scope, { sessionId: person.sessionId, customer: { id, authLevel }, locale: person.locale, after });
@@ -165,7 +170,7 @@ export function createWhatsApp(deps: WhatsAppDeps): WhatsApp {
       if (!set) throw off();
       return answerChallenge(crypto, await secretOf(scope, set.webhookWordRef), query);
     },
-    outbound: createOutboundPort({ settings, people, sender, inbox, erasures: trust.erasures, signing, linkTo, digest, now }),
+    outbound: createOutboundPort({ settings, people, sender, inbox, erasures: trust.erasures, offer, digest, now }),
     source: whatsappSource({ people, inbox, sender }),
     async nameOf(scope: TenantScope, { customer, channel: { address = '' } }: TurnRequest) {
       if (isLineId(customer.id)) return undefined;

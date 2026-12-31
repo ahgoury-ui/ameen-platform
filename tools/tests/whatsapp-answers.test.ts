@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tenantScope } from '@ameen/kernel';
-import { HOUR, SHOP, lines, said } from './whatsapp-kit.js';
+import { HOUR, REFS, SHOP, lines, said } from './whatsapp-kit.js';
 
 const NUMBER = '971500000001';
 const MISSING = /An earlier message to you may not have arrived/;
@@ -79,4 +79,27 @@ test('a tenant that turns the channel off is off at once: notices are not taken,
   assert.equal((await phone.say('hello')).status, 404);
   assert.equal(phone.received.length, 1);
   assert.deepEqual((await ledger(SHOP, 'whatsapp.channel.configured')).map(({ data }) => data['on']), [true, false]);
+});
+
+test('a message that waits when the channel is turned off is not answered, and that is on record; turned on again, it is not answered either', async (t) => {
+  const { simulator, server, ledger, quiet, later } = await lines(t);
+  const phone = simulator.phone(NUMBER);
+  const scope = tenantScope(SHOP);
+  const { settings } = server.modules.whatsapp;
+  const by = { kind: 'staff', id: 'demo-admin' } as const;
+  // The provider takes nothing, so the answer is there and waits.
+  simulator.next(...[1, 2, 3, 4].map(() => ({ do: 'refuse', status: 500, code: 2 }) as const));
+  await phone.say('hello');
+  for (const end = Date.now() + 30_000; simulator.requests.length < 4; await new Promise((resolve) => setTimeout(resolve, 50))) assert.ok(Date.now() < end);
+  await settings.off(scope, { actor: by, reason: 'enough' });
+  const waits = async (): Promise<number> => (await server.modules.store.storage.kv.list(scope, 'server.whatsapp.inbox', {})).items.length;
+  assert.equal(await waits(), 1);
+  await later(60_000);
+  await quiet();
+  assert.deepEqual([phone.received.length, simulator.requests.length], [0, 4]);
+  assert.deepEqual(reasons(await ledger(SHOP, 'whatsapp.message.not_answered')), ['channel_off']);
+  await settings.set(scope, REFS, { actor: by, changeId: 'again', replaces: (await settings.view(scope)).version });
+  await later(60_000);
+  await quiet();
+  assert.deepEqual([phone.received.length, simulator.requests.length, await waits()], [0, 4, 0]);
 });

@@ -72,8 +72,10 @@ export interface Entrance {
   /**
    * The tenant of a host, for a notice of a provider and for a page a customer was sent to. `few`:
    * the customers of a tenant come through few addresses there, so the limit of an address does not hold.
+   * `serves`: whether the tenant has what is asked for. One that has not is answered, and counted
+   * against the address, as a host of nobody.
    */
-  arriveAtHost(request: IncomingMessage, options: { readonly few: boolean }): Promise<HostArrival>;
+  arriveAtHost(request: IncomingMessage, options: { readonly few: boolean; readonly serves?: (scope: TenantScope) => Promise<boolean> }): Promise<HostArrival>;
   /** Signs in a member of staff and nobody else. */
   admitStaff(arrival: StaffArrival, credential: InboundCredential): Promise<Principal>;
 }
@@ -124,10 +126,14 @@ class Door implements Entrance {
       return tenant;
     } catch (error) {
       if (!isPlatformError(error) || error.code === ErrorCodes.UNAVAILABLE) throw error;
-      this.#strangers.hit(address);
-      // The same words for a name nobody has and for a tenant that is not in service.
-      throw new PlatformError(ErrorCodes.TENANT_MISSING, 'server: no tenant is served at this host', { cause: error });
+      throw this.#stranger(address, error);
     }
+  }
+
+  /** The same words for a name nobody has, for a tenant that is not in service, and for one that has not what was asked for. */
+  #stranger(address: string, cause?: unknown): PlatformError {
+    this.#strangers.hit(address);
+    return new PlatformError(ErrorCodes.TENANT_MISSING, 'server: no tenant is served at this host', { cause });
   }
 
   /** Answers to a site the tenant listed, and to the tenant's own host. Any other site is refused, and gets no header that would let it read why. */
@@ -205,13 +211,15 @@ class Door implements Entrance {
     return { level: 'tenant', host, address, scope: tenantScope(tenant.id), tenant };
   }
 
-  async arriveAtHost(request: IncomingMessage, { few }: { readonly few: boolean }): Promise<HostArrival> {
+  async arriveAtHost(request: IncomingMessage, { few, serves }: Parameters<Entrance['arriveAtHost']>[1]): Promise<HostArrival> {
     const { addresses } = this.#options;
     const address = addresses.client(request);
     if (!few && this.#gate.hit(address).over) throw new HttpError(ErrorCodes.RATE_LIMITED, 429, 'address_over_limit', 60);
     const host = (addresses.host(request) ?? '').slice(0, 262).toLowerCase();
     const tenant = await this.#tenantAt(host, address);
-    return { host, address, scope: tenantScope(tenant.id), tenant };
+    const scope = tenantScope(tenant.id);
+    if (serves && !(await serves(scope))) throw this.#strangers.over(address) ? new HttpError(ErrorCodes.RATE_LIMITED, 429, 'unknown_hosts', 60) : this.#stranger(address);
+    return { host, address, scope, tenant };
   }
 
   async admitStaff(arrival: StaffArrival, credential: InboundCredential): Promise<Principal> {

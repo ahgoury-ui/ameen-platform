@@ -45,6 +45,29 @@ test('without the signature of its very bytes nothing is read, kept or answered,
   assert.equal((await page(WEBHOOK, { method: 'POST', body, headers: {} })).status, 429);
 });
 
+test('a tenant without the channel answers as a host of nobody does: before anything of a body is read, word for word, and an address that goes on is not listened to', async (t) => {
+  const { server, ledger } = await lines(t, { off: true });
+  /** Only the head of a request with a large body. The answer has to come without the rest. */
+  const ask = async (host: string, method = 'POST'): Promise<string> => {
+    const one = connect(server.address.port, server.address.host);
+    one.write(`${method} ${WEBHOOK} HTTP/1.1\r\nhost: ${host}.localhost\r\nconnection: close\r\n${method === 'POST' ? `content-length: ${3 * 1024 * 1024}\r\n` : ''}\r\n`);
+    let answer = '';
+    for await (const part of one.setTimeout(5000, () => one.destroy(new Error('it waits for the body')))) answer += String(part);
+    return answer.replace(/"requestId":"[^"]*"/, '').replace(/^date: .*\r\n/im, '');
+  };
+  for (const method of ['POST', 'GET']) {
+    const nobody = await ask('nobody-is-here', method);
+    assert.match(nobody, /^HTTP\/1\.1 404 [\s\S]*tenant_missing/);
+    assert.equal(await ask(SHOP, method), nobody);
+  }
+  assert.deepEqual(await ledger(SHOP, 'whatsapp.request.refused'), []);
+  // Four are counted already, for whichever host.
+  for (let n = 4; n < 60; n += 1) assert.match(await ask(SHOP), /^HTTP\/1\.1 404 /);
+  const over = await ask(SHOP);
+  assert.match(over, /^HTTP\/1\.1 429 /);
+  assert.equal(await ask('nobody-is-here'), over);
+});
+
 test('a message for a number that is not the tenant\'s is refused by itself and recorded; the rest of the notice is answered', async (t) => {
   const { simulator, page, quiet, ledger } = await lines(t);
   const [mine, theirs] = [simulator.phone(NUMBER), simulator.phone('971500000002')];

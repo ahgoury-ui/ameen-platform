@@ -63,7 +63,7 @@ export function createAnswers({ packs, consent, requiredConsent, cardId }: Answe
         const { locale, text } = textFor(active.texts, person.locale);
         const press = (granted: boolean): Pressed => ({ kind: 'consent', purpose, version: active.version, locale, granted });
         const id = cardId();
-        const { messages } = withChoices([...(await notice(scope, person)), text].join('\n\n'), [{ label: words('agree', person.locale), input: { kind: 'text', text: '' } }, { label: words('decline', person.locale), input: { kind: 'text', text: '' } }], id, person.locale);
+        const { messages } = withChoices([...(await notice(scope, person)), words('consentHow', person.locale), text].join('\n\n'), [{ label: words('agree', person.locale), input: { kind: 'text', text: '' } }, { label: words('decline', person.locale), input: { kind: 'text', text: '' } }], id, person.locale);
         return { messages, card: { id, inputs: [press(true), press(false)] } };
       }
       return undefined;

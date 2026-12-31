@@ -5,7 +5,7 @@
  */
 import type { Card, Sender } from '@ameen/channels';
 import {
-  ErrorCodes, LINE_PREFIX, PlatformError, createPersonIndex, isPlatformError, lineId, type AuthLevel, type CryptoRegistry, type JsonObject, type KeyValueStore, type TenantKeysPort, type TenantScope, type TurnInput,
+  ErrorCodes, LINE_PREFIX, PlatformError, createPersonIndex, isPlatformError, lineId, personKey, type AuthLevel, type CryptoRegistry, type JsonObject, type KeyValueStore, type TenantKeysPort, type TenantScope, type TurnInput,
 } from '@ameen/kernel';
 
 export const PEOPLE = 'server.whatsapp.people';
@@ -14,6 +14,8 @@ export const LINKED = 'server.whatsapp.linked';
 export const SIGNINS = 'server.whatsapp.signins';
 const HOUR = 3_600_000;
 const KEPT_MS = 48 * HOUR;
+/** Longer than any record can name a customer: what is over is taken out whenever the record is written, and the last that is written with it goes 48 hours later. */
+const LINKED_MS = KEPT_MS + 2 * HOUR;
 const NUMBER_MS = 400 * 24 * HOUR;
 const LINE = `${LINE_PREFIX}whatsapp:`;
 
@@ -23,8 +25,6 @@ export interface KeptCard extends Omit<Card, 'inputs'> {
   readonly inputs: readonly Pressed[];
   /** What was asked with them. It is asked again when nobody knows whether it arrived. */
   readonly text?: string;
-  /** The message that pressed one of them. It may be looked at again, any other comes too late. */
-  readonly usedBy?: string;
 }
 /** Somebody signed in, on this line, until then. */
 export interface SignedIn {
@@ -36,6 +36,8 @@ export interface SignedIn {
   readonly until: number;
   /** The message with the digits. Looked at again, it is still that. */
   readonly by?: string;
+  /** The conversation that begins when this is over: what was shown to somebody signed in is not gone on with by whoever holds the telephone then. */
+  readonly next: string;
 }
 export interface Person {
   readonly to: Sender;
@@ -49,6 +51,8 @@ export interface Person {
   readonly noticed?: boolean;
   /** They were asked in this conversation for the consents that are missing. */
   readonly asked?: boolean;
+  /** They were told that what they write waits for their answer. */
+  readonly reminded?: boolean;
   readonly card?: KeptCard;
   /** The last answer: when its turn began, and the references of its messages. */
   readonly last?: { readonly startedAt: number; readonly refs: readonly string[] };
@@ -91,6 +95,16 @@ export interface People {
   newSession(): string;
 }
 
+/**
+ * A record without what is over. Nobody reads what is over, and whoever writes the record writes it
+ * without: so a sign-in, or digits nobody typed, do not stay for as long as somebody goes on writing.
+ */
+export function inForce({ signedIn, signing, awaits, ...rest }: Person, now: number): Person {
+  const begun = { ...(signing && signing.until > now ? { signing } : {}), ...(awaits && awaits.until > now ? { awaits } : {}) };
+  if (!signedIn || signedIn.until > now) return { ...rest, ...begun, ...(signedIn ? { signedIn } : {}) };
+  const { to, host, at, locale, noticed } = rest;
+  return { to, host, at, locale, sessionId: signedIn.next, ...(noticed === undefined ? {} : { noticed }), ...begun };
+}
 /** The sign-in that holds now. */
 export const signedInNow = (person: Pick<Person, 'signedIn'> | undefined, now: number): SignedIn | undefined => (person?.signedIn && person.signedIn.until > now ? person.signedIn : undefined);
 /** What the line is called in keys. */
@@ -117,18 +131,37 @@ async function changeOver({ read, write }: Shelf, make: (now: Person | undefined
   throw new PlatformError(ErrorCodes.CONFLICT, 'whatsapp: the conversation changes too often');
 }
 
+/** From a customer to the lines they signed in on, and from a line to these entries: whoever erases a line finds them also when the record says nothing of the customer any more. */
+function links(kv: KeyValueStore, crypto: Pick<CryptoRegistry, 'hash'>): Pick<People, 'link' | 'linesOf'> & { readonly unlink: (scope: TenantScope, line: string) => Promise<void> } {
+  const index = createPersonIndex(kv, crypto, LINKED);
+  return {
+    async link(scope, customerId, line) {
+      await kv.set(scope, LINKED, `${keyOf(line)}.${personKey(crypto, scope, customerId)}`, 1, { ttlMs: LINKED_MS });
+      await index.add(scope, customerId, keyOf(line), { ttlMs: LINKED_MS });
+    },
+    linesOf: async (scope, customerId) => (await index.names(scope, customerId)).map(lineOf),
+    async unlink(scope, line) {
+      const { items } = await kv.list(scope, LINKED, { prefix: `${keyOf(line)}.`, limit: 500 });
+      for (const { key } of items) {
+        await index.removeKeyed(scope, key.slice(key.indexOf('.') + 1), keyOf(line));
+        await kv.delete(scope, LINKED, key);
+      }
+    },
+  };
+}
+
 export function createPeople({ kv, keys, crypto, now }: PeopleDeps): People {
   const digest = async (scope: TenantScope, text: string): Promise<string> => (await keys.digest(scope, 'line', text)).replace(/^[^:]*:/, '');
   const named = async (scope: TenantScope, text: string): Promise<string> => lineId('whatsapp', await digest(scope, text));
-  const linked = createPersonIndex(kv, crypto, LINKED);
   const newSession = (): string => `s_${crypto.randomToken(32)}`;
   const ttl = (person: Person): number => Math.max(HOUR, person.at + KEPT_MS - now());
   const read = async (scope: TenantScope, line: string): Promise<{ readonly person?: Person; readonly version: number }> => {
     const found = await kv.get<JsonObject>(scope, PEOPLE, keyOf(line));
-    return found ? { person: found.value as unknown as Person, version: found.version } : { version: 0 };
+    return found ? { person: inForce(found.value as unknown as Person, now()), version: found.version } : { version: 0 };
   };
   const write = (scope: TenantScope, line: string, person: Person, ifVersion: number): Promise<number> => kv.set(scope, PEOPLE, keyOf(line), person as unknown as JsonObject, { ifVersion, ttlMs: ttl(person) });
 
+  const { link, unlink, linesOf } = links(kv, crypto);
   const over = (scope: TenantScope, line: string, make: (now: Person | undefined) => Person | undefined): Promise<Person | undefined> => changeOver({ read: () => read(scope, line), write: (person, version) => write(scope, line, person, version) }, make);
   return {
     newSession,
@@ -152,7 +185,7 @@ export function createPeople({ kv, keys, crypto, now }: PeopleDeps): People {
       const person = await over(scope, line, (old) => {
         if (!old) return { ...seen, sessionId: newSession() };
         // A conversation that was silent for a day is over: what was asked in it is asked again.
-        if (seen.at - old.at > 24 * HOUR) return { ...seen, locale: old.locale, sessionId: newSession(), ...(signedInNow(old, now()) ? { signedIn: old.signedIn as SignedIn } : {}) };
+        if (seen.at - old.at > 24 * HOUR) return { ...seen, locale: old.locale, sessionId: newSession() };
         return { ...old, to: seen.to, host: seen.host, at: Math.max(old.at, seen.at) };
       });
       return person as Person;
@@ -160,17 +193,19 @@ export function createPeople({ kv, keys, crypto, now }: PeopleDeps): People {
     async forget(scope, line) {
       let gone = 0;
       const { person } = await read(scope, line);
-      for (const id of new Set([person?.signedIn?.customerId, person?.awaits?.who.customerId])) if (id !== undefined) await linked.remove(scope, id, keyOf(line));
+      await unlink(scope, line);
       if (await kv.delete(scope, PEOPLE, keyOf(line))) gone += 1;
       if (person?.signing) await kv.delete(scope, SIGNINS, person.signing.link);
       const { items } = await kv.list(scope, NUMBERS, { prefix: `${keyOf(line)}.`, limit: 500 });
       for (const { key } of items) {
-        await kv.delete(scope, NUMBERS, key.slice(key.indexOf('.') + 1));
+        const number = key.slice(key.indexOf('.') + 1);
+        const leads = await kv.get<string>(scope, NUMBERS, number);
+        // It may be somebody else's by now, and is then the way to them.
+        if (leads?.value === keyOf(line)) await kv.delete(scope, NUMBERS, number);
         if (await kv.delete(scope, NUMBERS, key)) gone += 1;
       }
       return gone;
     },
-    linesOf: async (scope, customerId) => (await linked.names(scope, customerId)).map(lineOf),
-    link: (scope, customerId, line) => linked.add(scope, customerId, keyOf(line), { ttlMs: KEPT_MS + HOUR }),
+    linesOf, link,
   };
 }

@@ -6,7 +6,7 @@
  */
 import type { Content, Incoming, OutMessage } from '@ameen/channels';
 import { ErrorCodes, isPlatformError, type CryptoRegistry, type JsonObject, type JobQueue, type KeyValueStore, type TenantScope } from '@ameen/kernel';
-import { keyOf } from './people.js';
+import { keyOf, type KeptCard } from './people.js';
 
 export const INBOX = 'server.whatsapp.inbox';
 export const SEEN = 'server.whatsapp.seen';
@@ -16,8 +16,34 @@ const HOUR = 3_600_000;
 const KEPT_MS = 26 * HOUR;
 const SEEN_MS = 8 * 24 * HOUR;
 
-/** `held`: the customer is asked for a consent first. */
-export type ItemState = 'new' | 'held' | 'answered';
+/** `begun`: something may have been done for it, so it is ended before anything else of the line. `held`: the customer is asked for a consent first. `kept`: its answer waits for a sign-in. */
+export type ItemState = 'new' | 'begun' | 'held' | 'answered' | 'kept';
+/**
+ * What a message makes of the conversation. It is written down with the answer and done after that:
+ * until then the conversation is as the message found it, and whoever has to begin again with the
+ * message comes to the same. Doing it twice changes nothing.
+ */
+export interface Then {
+  /** The conversation it is about. When another has begun, nothing of this is done. */
+  readonly session: string;
+  /** `null`: nothing to press any more. Not there: as before. */
+  readonly card?: KeptCard | null;
+  readonly last?: { readonly startedAt: number; readonly refs: readonly string[] } | null;
+  readonly noticed?: true;
+  readonly asked?: true;
+  readonly reminded?: true;
+  readonly toldAt?: number;
+  /** Digits that were not those of the page. `undefined` tries: they were the last. */
+  readonly wrong?: { readonly digits: string; readonly tries?: number };
+  /** The sign-in ends, and the conversation that begins is this. */
+  readonly leaves?: string;
+}
+/** Whose sign-in an answer was made for. */
+export interface MadeFor {
+  readonly session: string;
+  /** The customer, as a digest. */
+  readonly whose: string;
+}
 /** One message on its way. `of`: what it is a part of. When a part did not arrive, what comes after it in the same is not sent. */
 export interface Parcel {
   readonly ref: string;
@@ -33,12 +59,21 @@ export interface Item {
   readonly id: string;
   readonly quotes?: string;
   readonly content: Content;
+  /** The conversation in which it was begun with. */
+  readonly session?: string;
+  /** The digits of a sign-in were waited for when it was begun with, and it is such digits. It becomes no turn, whatever happens. */
+  readonly digits?: true;
   /** What is to be sent, from the moment it is known until it was sent. */
   readonly out?: readonly Parcel[];
+  readonly then?: Then;
+  readonly madeFor?: MadeFor;
   /** Once that was sent, the message waits for a consent. */
   readonly holds?: true;
-  /** It has had one answer, the question for the consent. What comes now is another. */
-  readonly asked?: true;
+  /** Once that was sent, this waits for the customer to sign in again. */
+  readonly keeps?: readonly Parcel[];
+  readonly keepsFor?: MadeFor;
+  /** How often it was held, and so had an answer before. What comes now is another. */
+  readonly round?: number;
   /** The last message of a person that goes with it. */
   readonly people?: string;
   /** How often its turn could not be run. */
@@ -73,11 +108,13 @@ export interface Inbox {
   isDone(scope: TenantScope, line: string, item: Item): Promise<boolean>;
   /** Forgets what was written and remembers that it was here. */
   done(scope: TenantScope, line: string, waiting: Waiting): Promise<void>;
-  /** The oldest that has something left to do. */
+  /** The one that was begun with, or else the oldest that has something left to do. */
   next(scope: TenantScope, line: string): Promise<Waiting | undefined>;
   write(scope: TenantScope, waiting: Waiting, item: Item): Promise<Waiting>;
   /** What was held for a consent goes on. */
   release(scope: TenantScope, line: string): Promise<void>;
+  /** Answers that were made for this customer and waited for them to sign in are sent. */
+  give(scope: TenantScope, line: string, to: MadeFor): Promise<void>;
   /** One server at a time answers a line. `undefined` while another does. */
   hold(scope: TenantScope, line: string, forMs: number): Promise<Hold | undefined>;
   collect(scope: TenantScope, line: string): Promise<readonly Item[]>;
@@ -121,20 +158,22 @@ async function forgetLine(kv: KeyValueStore, scope: TenantScope, name: string): 
   return gone;
 }
 
+async function* allOf(kv: KeyValueStore, scope: TenantScope, line: string): AsyncGenerator<Waiting> {
+  let cursor: string | undefined;
+  do {
+    const page = await kv.list(scope, INBOX, { prefix: `${keyOf(line)}.`, limit: 100, ...(cursor === undefined ? {} : { cursor }) });
+    for (const { key, value, version } of page.items) yield { key, item: value as unknown as Item, version };
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+}
+
 export function createInbox({ kv, jobs, crypto, now }: InboxDeps): Inbox {
   const digest = (id: string): string => crypto.hash('sha-256', id).value;
   const keyFor = (line: string, { at, id }: Incoming): string => `${keyOf(line)}.${String(at).padStart(15, '0')}.${digest(id)}`;
   const seenKey = (line: string, id: string): string => `${keyOf(line)}.${id}`;
   const ttl = (item: Pick<Item, 'seen'>): number => Math.max(60_000, item.seen + KEPT_MS - now());
 
-  async function* all(scope: TenantScope, line: string): AsyncGenerator<Waiting> {
-    let cursor: string | undefined;
-    do {
-      const page = await kv.list(scope, INBOX, { prefix: `${keyOf(line)}.`, limit: 100, ...(cursor === undefined ? {} : { cursor }) });
-      for (const { key, value, version } of page.items) yield { key, item: value as unknown as Item, version };
-      cursor = page.cursor;
-    } while (cursor !== undefined);
-  }
+  const all = (scope: TenantScope, line: string): AsyncGenerator<Waiting> => allOf(kv, scope, line);
   const write: Inbox['write'] = async (scope, { key, version }, item) => ({ key, item, version: await kv.set(scope, INBOX, key, item as unknown as JsonObject, { ifVersion: version, ttlMs: ttl(item) }) });
 
   return {
@@ -159,12 +198,20 @@ export function createInbox({ kv, jobs, crypto, now }: InboxDeps): Inbox {
     },
     drop: async (scope, line, message) => void (await kv.delete(scope, INBOX, keyFor(line, message))),
     async next(scope, line) {
-      for await (const waiting of all(scope, line)) if (waiting.item.state === 'new' || waiting.item.state === 'answered') return waiting;
-      return undefined;
+      let oldest: Waiting | undefined;
+      for await (const waiting of all(scope, line)) {
+        const { state } = waiting.item;
+        if (state === 'begun' || state === 'answered') return waiting;
+        if (state === 'new') oldest ??= waiting;
+      }
+      return oldest;
     },
     write,
     async release(scope, line) {
       for await (const waiting of all(scope, line)) if (waiting.item.state === 'held') await write(scope, waiting, { ...waiting.item, state: 'new' });
+    },
+    async give(scope, line, to) {
+      for await (const waiting of all(scope, line)) if (waiting.item.state === 'kept' && waiting.item.madeFor?.whose === to.whose) await write(scope, waiting, { ...waiting.item, state: 'answered', madeFor: to });
     },
     hold: (scope, line, forMs) => holdLine({ kv, crypto }, scope, keyOf(line), forMs),
     async collect(scope, line) {

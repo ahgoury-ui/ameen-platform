@@ -29,7 +29,7 @@ const FLOW_SECONDS = 600;
 
 export interface WhatsAppHttpOptions {
   readonly entrance: Pick<Entrance, 'arriveAtHost'>;
-  readonly whatsapp: Pick<WhatsApp, 'take' | 'challenge' | 'signing'>;
+  readonly whatsapp: Pick<WhatsApp, 'settings' | 'take' | 'challenge' | 'signing'>;
   readonly identity: Pick<Identity, 'customerSignInIssuers' | 'authenticate'>;
   readonly outbound: Pick<Outbound, 'check' | 'send'>;
   readonly refusals: Refusals;
@@ -159,7 +159,7 @@ export function createWhatsAppHttp(options: WhatsAppHttpOptions): WhatsAppHttp {
       const at = `${request.method ?? ''} ${url.pathname}` as (typeof WHATSAPP_ENDPOINTS)[number];
       if (!WHATSAPP_ENDPOINTS.some((one) => one.endsWith(` ${url.pathname}`))) throw new HttpError(ErrorCodes.NOT_FOUND, 404, 'no_such_endpoint');
       if (!WHATSAPP_ENDPOINTS.includes(at)) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 405, 'method_not_allowed');
-      const arrival = await options.entrance.arriveAtHost(request, { few: url.pathname === WEBHOOK });
+      const arrival = await options.entrance.arriveAtHost(request, url.pathname === WEBHOOK ? { few: true, serves: async (scope) => (await options.whatsapp.settings.current(scope)) !== undefined } : { few: false });
       onArrival(arrival);
       await withTenant(arrival.tenant, () => {
         switch (at) {

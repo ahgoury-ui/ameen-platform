@@ -39,7 +39,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
-| WP17 | Rules, workflows, human handoff | Opus | Fable | part A (rules editor, effect of a change) done 2026-12-31; part B (workflows) designed on `wp-17b-workflows` (decision 0122), being built; part C (handoff) not started | |
+| WP17 | Rules, workflows, human handoff | Opus | Fable | part A (rules editor, effect of a change) done 2026-12-31; part B (workflows) done 2026-12-31; part C (handoff) being designed on `wp-17c-handoff` | |
 | WP18 | WhatsApp and voice | Opus | Fable | not started | |
 | WP19 | Product surface | Opus | Fable | not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
@@ -85,6 +85,17 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP17, part B — workflows that outlive a process — done 2026-12-31
+
+- **Built:** workflows of several steps (ask, action, approval, wait, notify, branch, say, handoff, end) as pack format 3; tenants write their own, put in force by a change that a second person approves. A run is one sealed document with one owner at a time and a job before every wait. Staff decide, report an event and end a run in the admin API and the console, in English and Arabic. The generic pack ships `stop-delivery`, which has an approval. The action gateway can close a key (`withdraw`). Runs reach erasure, retention, the archive and what a person is given.
+- **Acceptance:** a real server on SQLite is killed at four places of a run with an approval, and another ends it with the action carried out once; a node dies at every write of five parts of a run.
+- **Decisions:** 0122. L4 mandates go to WP22.
+- **Review:** Fable, three rounds. Round 1: none blocking, 4 small (an unanswered question called "not known", a carried-out write recorded as failed when its result was too large, a workflow too large to run, an index removed too early) and remarks; all dealt with. Round 2: 1 that came in with those fixes (after a yes that was cut off the customer could read "nothing was changed"). Round 3 on `af1d119`: "fit to merge".
+- **Checks:** GitHub 9 of 9 jobs on `af1d119` (run 52919541232; 4,856 tests passed, 1 skipped, PostgreSQL included). Local verify on `6418344`, the commit before the last one-line fix: exit 0 (4,460 passed, 19 skipped, 49 of 49 browser tests); chart, clouds and PostgreSQL ran on GitHub only.
+- **Known limits:** the customer hears of an approval only when they write again, unless the workflow notifies them (real sending is WP18); an event is the word of one member of staff; an approval step protects the workflow and not the action, which policy has to guard where it can be asked for directly; `handoff` ends a run with the name of a queue until part C; servers have to be updated before the generic pack, which is format 3 now; an overlay in force that breaks a new loader rule makes that tenant's packs refuse.
+- **Not tried:** the Arabic before a native speaker.
+- **On the build laptop** the temporary files of tests belong on C: (SSD): on D: a flush takes about 170 ms, and two SQLite tests ran into their time limits there; on C: the same two take 3 and 7 seconds.
 
 ### WP17, part A — the rules editor and the effect of a change — done 2026-12-31
 

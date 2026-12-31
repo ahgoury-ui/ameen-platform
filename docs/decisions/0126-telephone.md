@@ -66,7 +66,7 @@ To sign in, the caller opens the tenant's site, signs in there as always, presse
 | The page says: only for a call you made yourself; none of our staff asks for them | **What remains**: whoever is talked into reading them out has signed a stranger in, as with any code. So it gives `authenticated` at most and never the level of a fresh proof (`step_up`), whatever the site had |
 | 5 tries in a call; after 30 wrong ones in an hour at one tenant, none is taken for the rest of it, on record | 8 digits can be guessed by many calls. Refusing all of them for an hour is the lesser harm: the site goes on |
 | Only after they pressed 9, or were told how to sign in because this tenant talks to nobody it does not know | Eight keys that nobody asked for may be an order number. They are no try, so honest callers cannot close the sign-in for all others, and whoever guesses has the same 5 and 30 tries as before. What was pressed is not taken for a message either, because it may be the digits all the same: the caller hears to press 9 first, or to say what the number is for. Asked for a value, they are the value |
-| 10 seconds for the next digit, and a part of them is no message | People copy them from another screen. Fewer than 8 are not counted and not kept, and are asked for again |
+| 10 seconds for the next digit, and a part of them is no message | People copy them from another screen. Fewer than 8 are not counted and not kept, and are asked for again. That holds while the digits are waited for, and no longer |
 | Only by keys, never spoken | a room hears them, and a transcript would have them |
 | Until the call ends or the token of the site does. A call has one owner: with somebody signed in, digits are only digits | |
 
@@ -76,7 +76,7 @@ The conversation begins anew at the sign-in. The labels by which a customer read
 
 **On record.** The sign-in is written into the call first, with a note that the ledger does not have it yet. The server that took the step then writes the one record and removes the note. Whoever goes on with the call sees to that note before anything is done for the customer: it waits ten seconds for the other server, and then writes the record itself. So of two servers on one step there is one record. A server that stops between the record and the removal of the note leaves two. There is none where a server stops right after the sign-in, and neither a further step nor the news that the call ended ever arrives; then nothing was done for that customer.
 
-Whoever was told how to sign in is given about four minutes of silence for it; a few seconds would end the call of everybody who has to find their computer first.
+Whoever was told how to sign in is given twenty steps for it, about four minutes when they say nothing; a few seconds would end the call of everybody who has to find their computer first. The digits themselves live for five minutes. The waiting ends earlier with the next answer to something else: one that found something or did something, was refused, asks for a value or a yes, or went to a person. An answer that is about signing in does not end it, and neither do words that were not heard well or to which nothing was found, silence, or a part of the digits. After it the call is as before the 9: up to 20 keys, 3 seconds between them, goodbye after three silences, and to sign in they press 9 again.
 
 - *A link by text message* was refused: it is a message we would have to send, costs, and proves the number.
 - *Voice recognition of the person* was refused: a voice can be made, and its pattern is among the data that need the strongest grounds.
@@ -93,7 +93,7 @@ An automated assistant answers, in the tenant's words; what is said is made into
 | 1 and 2, while a question for a yes is open | yes and no: a tap, bound to the question of this very step |
 | 0 | asks for a person, as the words would |
 | `*` | says the last thing again |
-| 9 | how to sign in; from then on 8 digits are those of the site |
+| 9 | how to sign in; from then on, and until something else is answered or twenty steps are over, 8 digits are those of the site |
 | 8 digits that nobody asked for, by somebody who has not signed in | nothing is done with them, and the caller hears why |
 | any others | what they are: an order number, an amount. Keys are certain, so nothing is read back as heard |
 

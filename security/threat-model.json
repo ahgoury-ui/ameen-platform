@@ -1927,6 +1927,18 @@
         {
           "file": "tools/tests/call-people.test.ts",
           "name": "a long message of a member of staff is said to its end, in as many parts as it needs"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "two thousand signs that hide a number, from a member of staff or in the notice of the tenant, hold no step of a call"
+        },
+        {
+          "file": "packages/channels/tests/voice.test.ts",
+          "name": "a line of nothing but signs that hide a number is done at once, in an answer too, and what stands behind it is said"
+        },
+        {
+          "file": "packages/channels/tests/voice.test.ts",
+          "name": "what else a line can be full of is done at once: sums, dates, names, zeros and points; a number with endless decimals is said as it is written"
         }
       ],
       "limits": "The certainty of what was heard is the provider's. What the provider has been given to say is said to its end, some forty seconds at most, also after a stop."
@@ -2630,6 +2642,18 @@
         {
           "file": "tools/tests/call-model.test.ts",
           "name": "the name of a caller who has signed in does not reach a model outside, and once their sign-in is over no model is asked"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "the next answer to something else ends the waiting for digits: an order number can be keyed again, three silences are the end, and to sign in they press 9 again"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "the waiting for digits ends after twenty steps, whatever they were"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "an answer about signing in, or one that rests on nothing, leaves whoever looks for the digits where they are, and every other one ends the waiting"
         }
       ],
       "limits": "Whoever is talked into telling the digits signs a stranger in. The digits never give the level of a fresh proof."

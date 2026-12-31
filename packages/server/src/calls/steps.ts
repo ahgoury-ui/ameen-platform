@@ -9,7 +9,7 @@ import type { Caught, Script, ScriptItem } from '@ameen/channels';
 import { currentTenant, type CryptoRegistry, type ErasurePort, type KeyValueStore, type TenantScope } from '@ameen/kernel';
 import { errorFields, type Log } from '../log.js';
 import { CODE_DIGITS, type Codes } from './codes.js';
-import { Erased, signedInNow, unlessErased, type Call, type CallerIn, type Patch, type Records } from './record.js';
+import { Erased, awaitsDigits, signedInNow, unlessErased, type Call, type CallerIn, type Patch, type Records } from './record.js';
 import type { CallSettings } from './settings.js';
 import { NotYet, sentence, type Outcome, type Talk } from './talk.js';
 
@@ -244,8 +244,8 @@ export class Steps {
       const { say, ends, patch, enters } = call.signedIn && !signedInNow(call, now()) ? signInOver(call, records.newSession()) : outcome;
       took = now() - call.at;
       const { heard: _heard, ...next } = { ...call, ...patch } as Call;
-      const { locale, agreed, signing } = next;
-      const listen: ScriptItem = { kind: 'listen', step: number + 1, locale, speech: agreed === true, one: agreed !== true, ...(signing ? { digits: CODE_DIGITS } : {}) };
+      const { locale, agreed } = next;
+      const listen: ScriptItem = { kind: 'listen', step: number + 1, locale, speech: agreed === true, one: agreed !== true, ...(awaitsDigits({ ...next, step: number + 1 }) ? { digits: CODE_DIGITS } : {}) };
       return { ...next, step: number + 1, at: now(), last: { step: number, script: ends ? say : [...say, listen] }, ...(enters ? { due: { at: now(), who: { customerId: enters.who.customerId, level: enters.who.level } } } : {}), ...(ends ? { ended: true } : {}) };
     });
     if (took !== undefined) await this.#took(scope, took);

@@ -6,6 +6,8 @@ import { CODE_MS, createCodes, type CodesDeps } from '../src/calls/codes.js';
 import { createRecords, type Call, type CallerIn } from '../src/calls/record.js';
 import { Steps, type StepsDeps } from '../src/calls/steps.js';
 import { Talk, type StepOf, type TalkDeps } from '../src/calls/talk.js';
+import { spokenLine } from '@ameen/channels';
+import { MASKS, inTime } from '../../../tools/tests/in-time.js';
 
 const scope = tenantScope('demo-shop');
 const customer: Principal = { kind: 'customer', tenantId: scope.tenantId, id: 'cust-1', roles: [], scopes: [], authLevel: 'step_up', authenticatedAt: '2026-01-01T00:00:00.000Z', accessLabels: ['members'] } as Principal;
@@ -104,7 +106,7 @@ function talking(response: TurnResponse = answer({})) {
 
 test('eight digits are a sign-in, and where a value was asked for they are that value', async () => {
   const { asked, step } = talking();
-  const signs = await step({ kind: 'keys', keys: '12345678' }, { signing: true });
+  const signs = await step({ kind: 'keys', keys: '12345678' }, { signing: 1 });
   assert.equal(signs.enters?.who.customerId, 'cust-1');
   assert.equal(signs.patch?.sessionId, 's_after', 'nothing that somebody unknown asked before is taken for theirs');
   assert.equal(asked.length, 0);
@@ -174,7 +176,7 @@ async function twoServers(onSignedIn: (who: CallerIn) => Promise<void> = async (
   } as unknown as StepsDeps);
   const digits = await codes.offer(scope, customer);
   const key = await records.nameOf(scope, 'call');
-  await records.begin(scope, key, call({ begun: now(), at: now(), signing: true }));
+  await records.begin(scope, key, call({ begun: now(), at: now(), signing: 1 }));
   const wrongs = async (): Promise<number> => (await kv.list(scope, 'server.rate', {})).items.length;
   return { ...made, key, signedIn, digits, server, wrongs };
 }
@@ -253,4 +255,26 @@ test('what a person wrote and what the tenant tells first are said in parts that
   const told = first.flatMap((item) => (item.kind === 'say' ? [item.text] : []));
   assert.ok(told.every((one) => one.length <= 600));
   assert.match(told.join(' '), /7431\./);
+});
+
+test('an answer about signing in, or one that rests on nothing, leaves whoever looks for the digits where they are, and every other one ends the waiting', async () => {
+  const rows: readonly (readonly [boolean, Partial<TurnResponse>])[] = [
+    [true, {}], [true, { status: 'needs_step_up' }], [true, { status: 'refused', error: { code: 'unauthenticated' } as never }], [true, { status: 'handed_off', handoff: { state: 'waiting', signIn: 'Sign in for this.' } as never }],
+    [false, { citations: [{ kind: 'document', title: 'Hours' }] as never }], [false, { receiptIds: ['r'] }], [false, { status: 'refused', error: { code: 'policy_denied' } as never }], [false, { status: 'handed_off' }], [false, { status: 'with_person' }], [false, { status: 'needs_input' }],
+  ];
+  for (const [stays, more] of rows) {
+    const { patch } = await talking(answer(more)).step({ kind: 'words', text: 'something', certainty: 0.9 }, { signing: 1 });
+    assert.equal(!(patch && 'signing' in patch), stays, JSON.stringify(more));
+  }
+});
+
+test('two thousand signs that hide a number, from a member of staff or in the notice of the tenant, hold no step of a call', async () => {
+  for (const signs of MASKS) {
+    const text = `${signs} 99.50`;
+    // By itself first: this can be stopped, and a step of a call cannot.
+    inTime(() => spokenLine(text, 'en', 'linkCall'));
+    const { step } = talking(answer({ handoff: { state: 'taken', messages: [{ id: 'm', from: 'person', name: 'Desk', text, at: '' }] } }));
+    const first = await new Talk({ notices: async () => [{ locale: 'en', text }] } as unknown as TalkDeps).firstWords(scope);
+    for (const say of [(await step({ kind: 'words', text: 'hello', certainty: 0.9 })).say, first]) assert.ok(say.some((item) => item.kind === 'say' && /99\.50\.$/.test(item.text)), signs.slice(0, 8));
+  }
 });

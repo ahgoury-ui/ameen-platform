@@ -49,8 +49,8 @@ export interface Call {
   /** How often the notice was said. */
   readonly asked: number;
   readonly question?: Question;
-  /** They were told how to sign in, and look for the digits. */
-  readonly signing?: true;
+  /** The step at which they were told how to sign in. They look for the digits since then: see `awaitsDigits`. */
+  readonly signing?: number;
   /** A value was asked for: digits are that. */
   readonly value?: true;
   /** What was said last, to be said again. */
@@ -102,6 +102,10 @@ export interface RecordsDeps {
 export const CALL_MARK = 'call.';
 export const CODE_MARK = 'code.';
 export const signedInNow = (call: Pick<Call, 'signedIn'> | undefined, now: number): CallerIn | undefined => (call?.signedIn && call.signedIn.until > now ? call.signedIn : undefined);
+/** So many steps are given to somebody who looks for the digits: about four minutes of silence, and the digits live for five. */
+export const MOST_SIGNING = 20;
+/** Whether the step the call waits for may be the digits of the site. */
+export const awaitsDigits = ({ signing, step }: Pick<Call, 'signing' | 'step'>): boolean => signing !== undefined && step - signing <= MOST_SIGNING;
 export const isConflict = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
 /** An erasure of this person runs, or began since the stamp. No other conflict is that: a store in which others were quicker says the same word. */
 export class Erased extends Error {

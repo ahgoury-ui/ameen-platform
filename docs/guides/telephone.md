@@ -70,7 +70,7 @@ Hearing and speaking are the work of models. So nobody can call where the autono
 | a tenant | the minutes it set, for all calls of a day (UTC) together |
 | an answer at once | about 600 letters, some forty seconds; "go on" for more |
 | silence | three times in a row, then goodbye. Longer for somebody who fetches the digits, and for somebody who waits for a person |
-| the next digit, while they copy them | 10 seconds; a part of the digits is asked for again and not counted |
+| the next digit, while they copy them | 10 seconds; a part of the digits is asked for again and not counted. This ends with the next answer to something else, and after 20 steps, about four minutes of silence. To sign in after that they press 9 again |
 | wrong digits | 5 in a call; 30 in an hour at one tenant, then nobody signs in by digits for the rest of it |
 | requests from one address that are refused before a good signature (none, a wrong one, too large, not a POST) | 20 a minute at one tenant and node; then 429 |
 

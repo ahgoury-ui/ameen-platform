@@ -134,6 +134,37 @@ test('the number of the caller is worth nothing: the same number is a stranger a
   assert.ok(CALLER.length > 0);
 });
 
+test('the next answer to something else ends the waiting for digits: an order number can be keyed again, three silences are the end, and to sign in they press 9 again', async (t) => {
+  const { open, digitsOf, keyIn } = await callWorld(t);
+  const call = await open();
+  const waits = (): unknown => [call.waits.dtmf.maxDigits, call.waits.dtmf.timeOut];
+  await call.press('9');
+  assert.match(said(await call.say('where is my order DS-20417')), /needs you to sign in/);
+  assert.deepEqual(waits(), [8, 10], 'that answer is about signing in');
+  assert.match(said(await call.say('what are your opening hours')), /09:00|9:00/);
+  assert.deepEqual(waits(), [20, 3]);
+  const digits = await digitsOf('cust-1');
+  assert.match(said(await call.press(digits)), /press 9 first/);
+  assert.doesNotMatch(said(await call.press('20417')), /not all 8 digits/);
+  assert.match(said(await keyIn(call, digits)), IN);
+  const quiet = await open();
+  await quiet.press('9');
+  await quiet.say('what are your opening hours');
+  for (let times = 0; times < 2; times += 1) await quiet.silence();
+  assert.match(said(await quiet.silence()), /Goodbye/);
+});
+
+test('the waiting for digits ends after twenty steps, whatever they were', async (t) => {
+  const { open } = await callWorld(t);
+  const call = await open();
+  await call.press('9');
+  for (let step = 1; step < 20; step += 1) assert.match(said(await call.press('123')), /not all 8 digits/, `step ${step}`);
+  assert.equal(call.waits.dtmf.maxDigits, 8);
+  await call.press('123');
+  assert.deepEqual([call.waits.dtmf.maxDigits, call.waits.dtmf.timeOut], [20, 3]);
+  assert.doesNotMatch(said(await call.press('123')), /not all 8 digits/);
+});
+
 test('keys that nobody asked for are no try to sign in: they are not counted, not kept and not answered as a request, and whoever wants to sign in says so first', async (t) => {
   const { open, digitsOf, ledger, keyIn, stored } = await callWorld(t);
   for (let calls = 0; calls < 5; calls += 1) {
@@ -155,10 +186,13 @@ test('whoever copies the digits has ten seconds for the next one, and a part of 
   assert.deepEqual(waits(), [['dtmf', 'speech'], 8, 10]);
   const digits = await digitsOf('cust-1');
   for (let tries = 0; tries < 6; tries += 1) assert.match(said(await call.press(digits.slice(0, 4))), /not all 8 digits/);
-  // Somebody speaks to another person while they look for them.
+  // Somebody speaks to another person while they look for them, or says nothing, or is not heard: nothing of that is a request that was answered.
   await call.say('wait, I am looking for it');
+  await call.say('mm', 0.2);
+  await call.lose();
+  await call.silence();
   assert.deepEqual(waits(), [['dtmf', 'speech'], 8, 10]);
-  assert.equal((await ledger(SHOP, 'runtime.turn.completed')).length, 1);
+  assert.equal((await ledger(SHOP, 'runtime.turn.completed')).length, 2);
   assert.ok(stored().includes(`"${digits.slice(0, 4)}"`) && !stored('server.calls').includes(`"${digits.slice(0, 4)}"`));
   assert.match(said(await call.press(digits)), IN);
 });

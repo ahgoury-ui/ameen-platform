@@ -33,6 +33,13 @@ async function tried(deps: TimesDeps, send: () => Promise<void>): Promise<boolea
   }
 }
 
+/** What the customer does not have of their earlier cases, the first of each: whoever names a message that is sent now has none of that by it. */
+async function waitingBefore(cases: Cases, scope: TenantScope, state: CaseState): Promise<string[]> {
+  if (allGiven(state)) return [];
+  const { ended } = await cases.store.of(scope, state.opening.key);
+  return ended.filter(({ id }) => id !== state.id).flatMap((one) => one.said.filter(({ sequence }) => !isGiven(one, sequence)).slice(0, 1).map(({ sequence }) => `${one.id}.${sequence}`));
+}
+
 /**
  * Sends what the customer does not have yet, one after the other, each with its id. After each it
  * is noted, so that a process that dies in between sends one again and not all. What needs a
@@ -44,6 +51,7 @@ async function sendAll(deps: TimesDeps, scope: TenantScope, found: CaseState): P
   const { cases, outbound } = deps;
   const { channel, locale, customerId } = state.opening;
   if (!outbound || !channel || !canSend(deps, scope, state)) return state;
+  const before = await waitingBefore(cases, scope, state);
   let behind: string | undefined;
   for (const said of state.said) {
     if (isGiven(state, said.sequence)) continue;
@@ -57,7 +65,7 @@ async function sendAll(deps: TimesDeps, scope: TenantScope, found: CaseState): P
     }
     const message: HandoffMessage = { id: `${state.id}.${said.sequence}`, at: said.at, from: said.what === 'message' ? 'person' : 'platform', name: titled(said.title, locale, state.queue), text: wordsOf(said, state, locale) };
     const sent = await tried(deps, () => outbound.send(scope, { channel, locale, ...(customerId === undefined ? {} : { customerId }) }, message));
-    const next = await cases.change(scope, state.id, (now) => (isGiven(now, said.sequence) ? undefined : [{ type: 'sent', data: { upTo: said.sequence, ...(sent ? {} : { failed: true as const }), ...(behind === undefined ? {} : { behind }) } }]));
+    const next = await cases.change(scope, state.id, (now) => (isGiven(now, said.sequence) ? undefined : [{ type: 'sent', data: { upTo: said.sequence, ...(sent ? {} : { failed: true as const }), ...(behind === undefined ? {} : { alone: true as const }), ...(before.length === 0 && behind === undefined ? {} : { behind: [...before, ...(behind === undefined ? [] : [behind])] }) } }]));
     if (!next) return state;
     state = next;
   }

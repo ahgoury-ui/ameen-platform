@@ -19,6 +19,8 @@ interface Bench {
   ok(who: string, path: string, body?: JsonObject): Promise<any>;
   refused(status: number, who: string, path: string, body?: JsonObject): Promise<string>;
   say(text: string): Promise<any>;
+  /** The last event of a streamed answer. */
+  streamed(text: string): Promise<any>;
   fetched(after?: number): Promise<any>;
 }
 
@@ -45,6 +47,10 @@ async function bench(t: TestContext): Promise<Bench> {
       const answer = await world.ask(SHOP, who, path, body === undefined ? {} : { body });
       assert.equal(answer.status, status, `${who} ${path}: ${answer.text}`);
       return answer.text;
+    },
+    async streamed(text) {
+      const answer = await world.call(SHOP, '/v1/chat/stream', { body: { sessionId: session, idempotencyKey: key(), input: { kind: 'text', text } }, token });
+      return JSON.parse(/event: done\ndata: (.*)/.exec(answer.text)?.[1] ?? '{}');
     },
     fetched: async (after) => (await world.call(SHOP, '/v1/chat/messages', { body: { sessionId: session, ...(after === undefined ? {} : { after }) }, token })).json,
   };
@@ -98,7 +104,7 @@ test('a change that hides or changes what is kept is none', async (t) => {
 });
 
 test('a person takes a request, talks with the customer and gives it back, and who did what is on record', { timeout: 5 * 60_000 }, async (t) => {
-  const { world, at, ok, refused, say, fetched } = await bench(t);
+  const { world, at, ok, refused, say, fetched, streamed } = await bench(t);
 
   await t.test('the list says what waits and not who, and what was said is clear for nobody who has not taken it', async () => {
     const list = await ok('demo-desk', CASES);
@@ -137,6 +143,9 @@ test('a person takes a request, talks with the customer and gives it back, and w
     assert.equal(state, 'taken');
     assert.deepEqual(messages.filter(({ from }: any) => from === 'person').map(({ text }: any) => text), ['I look into it.', 'Yes. Wrapping a gift is free.']);
     assert.equal(JSON.stringify(messages).includes('demo-desk'), false, 'the customer is told no sign-in name');
+    await ok('demo-desk', `${at}/message`, { text: 'Is that all?', key: key() });
+    const { status, handoff } = await streamed('Thank you.');
+    assert.deepEqual([status, handoff?.state, handoff?.messages.at(-1)?.text], ['with_person', 'taken', 'Is that all?'], 'a streamed answer has it in its last event');
   });
 
   await t.test('it goes back to the assistant, who goes on; a reading is on record except for whoever has the request', async () => {

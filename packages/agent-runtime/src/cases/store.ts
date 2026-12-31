@@ -139,7 +139,7 @@ export class CaseStore {
   async add(scope: TenantScope, seen: CaseState, ...events: readonly CaseEvent[]): Promise<CaseState> {
     const next = events.reduce((state, event, index) => after(state, { event, sequence: seen.sequence + index + 1 }), seen);
     // What the customer has fetched changes nothing that a list shows, and no time.
-    const only = events.every(({ type }) => type === 'fetched' || type === 'sent');
+    const only = events.every(({ type }) => type === 'fetched' || type === 'passed' || type === 'sent');
     if (!only) {
       await this.soon(scope, seen.id, this.#deps.now() + RIGHT_MS);
       await this.wake(scope, next);

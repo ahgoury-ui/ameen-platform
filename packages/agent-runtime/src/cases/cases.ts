@@ -11,7 +11,7 @@ import { historyOf, sessionsOf } from './history.js';
 import { queueOf, timesOf, type Handoff, type HandoffSettings } from './settings.js';
 import { CaseMoved, CasesFull, type CaseStore } from './store.js';
 import { CASE_BOUNDS, type CaseEvent, type CaseReason, type CaseState, type CaseWhy, type Line, type Opening } from './types.js';
-import { standing } from './words.js';
+import { standing, titled } from './words.js';
 
 const TRIES = 3;
 
@@ -51,8 +51,8 @@ export interface Asked {
 }
 interface Joined {
   readonly state: CaseState;
-  /** It holds everything that was to be added to it. */
-  readonly whole: boolean;
+  /** `full`: it had no room for the message; `nothing`: no message came, and it holds no more reasons. */
+  readonly added: 'added' | 'full' | 'nothing';
 }
 
 export interface Handed {
@@ -140,9 +140,11 @@ export class Cases {
     if (!settings) return { how: 'nobody', text: say('nobodyTold', whose.locale) };
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const { state, how, whole } = await this.#opened(scope, settings, asked, whose);
-        const text = await this.standing(scope, tenant, state, how === 'opened' ? 'caseOpened' : whole ? 'caseJoined' : 'caseWaits', whose.locale, settings);
-        return { how, caseId: state.id, text: whole ? text : `${state.phase === 'taken' ? '' : `${text} `}${say('caseNoRoom', whose.locale)}` };
+        const { state, how, added } = await this.#opened(scope, settings, asked, whose);
+        // Whom a person answers hears that, and not that something was added which was not.
+        const text = added !== 'added' && state.phase === 'taken' ? say('caseTaken', whose.locale, { queue: titled(state.title, whose.locale, state.queue) })
+          : await this.standing(scope, tenant, state, how === 'opened' ? 'caseOpened' : added === 'added' ? 'caseJoined' : 'caseWaits', whose.locale, settings);
+        return { how, caseId: state.id, text: added === 'full' ? `${text} ${say('caseNoRoom', whose.locale)}` : text };
       } catch (error) {
         // What a try before this one left is found by the next: it is only then known that nobody has it when no try got through and none is there.
         const known = error instanceof CasesFull || (attempt >= TRIES && !(await this.store.read(scope, this.idOf(scope, asked.seed))));
@@ -169,7 +171,7 @@ export class Cases {
     const { open } = await store.of(scope, key);
     if (open && open.id !== id) return { ...(await this.#join(scope, open, reasonsFor(open), asked.message)), how: 'joined' };
     const there = open ?? (await store.read(scope, id));
-    if (there) return { ...(there.phase === 'closed' ? { state: there, whole: true } : await this.#join(scope, there, reasonsFor(there), undefined)), how: 'opened' };
+    if (there) return { ...(there.phase === 'closed' ? { state: there, added: 'added' } : await this.#join(scope, there, reasonsFor(there), undefined)), how: 'opened' };
     const { lines, missing } = await this.#before(scope, whose, asked.message);
     const level = lines.reduce((highest, line) => (AUTH_LEVELS.indexOf(line.level) > AUTH_LEVELS.indexOf(highest) ? line.level : highest), whose.level);
     // The record first: one that no case names had no effect.
@@ -182,7 +184,7 @@ export class Cases {
     const { model, wording } = this.#deps.options;
     if (how === 'opened' && model && wording === 'model') await store.askWords(scope, id).catch(() => undefined);
     if (how !== 'opened') return { ...(await this.#join(scope, state, reasonsFor(state), asked.message)), how: 'joined' };
-    return { ...(state.phase === 'closed' ? { state, whole: true } : await this.#join(scope, state, reasonsFor(state), undefined)), how };
+    return { ...(state.phase === 'closed' ? { state, added: 'added' } : await this.#join(scope, state, reasonsFor(state), undefined)), how };
   }
 
   /** What was said before, and the message itself. */
@@ -204,11 +206,11 @@ export class Cases {
     const reasons = others.slice(0, CASE_BOUNDS.reasons - state.reasons.length);
     const line = message && !state.lines.some(({ key }) => key === message.key) ? message : undefined;
     const fits = line === undefined || hasRoom(state, line.from, line.text);
-    const whole = fits && reasons.length === others.length;
+    const added = !fits ? 'full' : message || reasons.length === others.length ? 'added' : 'nothing';
     const events: CaseEvent[] = [...(line && fits ? [{ type: 'line' as const, data: line }] : []), ...reasons.map((data) => ({ type: 'reason' as const, data }))];
-    if (events.length === 0) return { state, whole };
+    if (events.length === 0) return { state, added };
     for (const { why, turn, run, receipt } of reasons) await this.audit(scope, state.id, 'runtime.case.reason', { why, ...(turn === undefined ? {} : { turn }), ...(run === undefined ? {} : { run }), ...(receipt === undefined ? {} : { receipt }) });
-    return { state: await this.store.add(scope, state, ...events), whole };
+    return { state: await this.store.add(scope, state, ...events), added };
   }
 
   /** Changes a case over what it is at that moment, however often somebody else is quicker. `change` says what to add, or that there is nothing to add any more. */

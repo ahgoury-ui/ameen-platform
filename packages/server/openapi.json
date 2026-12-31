@@ -927,8 +927,10 @@
             "enum": [
               "waiting",
               "taken",
-              "none"
-            ]
+              "none",
+              "unknown"
+            ],
+            "description": "`unknown`: it could not be looked up for this answer, which is not the same as `none`. What the client knew still holds; ask again after `askAgainMs`."
           },
           "queue": {
             "type": "string",

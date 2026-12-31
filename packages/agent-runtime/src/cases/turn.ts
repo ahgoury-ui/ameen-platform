@@ -71,11 +71,11 @@ export class CaseOfTurn {
   }
 
   /** What the customer is given beside the answer: where their request stands, and what people wrote. */
-  async shown(locale: string, again = false): Promise<Shown> {
+  async shown(locale: string): Promise<Shown> {
     const { scope, request: { customer, sessionId } } = this.of;
     const { store } = this.cases;
     const found = await store.of(scope, store.keyOf(scope, customer.id, this.cases.nameOf(scope, sessionId)));
-    return sureOf(this.cases, scope, shownOf(found, { level: customer.authLevel, locale, ...(this.left === undefined ? {} : { without: this.left }) }), !again);
+    return sureOf(this.cases, scope, shownOf(found, { level: customer.authLevel, locale, ...(this.left === undefined ? {} : { without: this.left }) }));
   }
 
   /** After the answer was given back. */

@@ -16,6 +16,8 @@ import { CASE_BOUNDS, type CaseEvent, type CaseState, type Note } from './types.
 import { wordCase, type WordingDeps } from './wording.js';
 
 const HANDLE = 'conversations.handle';
+/** For how long the same note of the same person is one that was pressed twice. */
+const TWICE_MS = 60_000;
 
 export interface ByDesk {
   readonly principal: Principal;
@@ -177,8 +179,8 @@ class Desk implements CaseDesk {
     const { note } = this.#noteOf(principal, text) as { readonly note: Note };
     const write = this.#deps.cases.recorder(scope, caseId, staffOf(principal));
     await this.#inMine(scope, caseId, principal, 'note', async (now) => {
-      // Pressed twice. The same words of the same person say nothing more.
-      if (now.notes.some(({ by, text: there }) => by === note.by && there === note.text)) return undefined;
+      // Pressed twice. The same words later are another note.
+      if (now.notes.some(({ by, text: there, at }) => by === note.by && there === note.text && Date.parse(note.at) - Date.parse(at) < TWICE_MS)) return undefined;
       if (now.notes.length >= CASE_BOUNDS.notes) throw fail(ErrorCodes.CONFLICT, 'case_no_room');
       await write('runtime.case.note', { characters: note.text.length });
       return [{ type: 'note', data: note }];

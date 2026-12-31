@@ -214,15 +214,26 @@ test('one more request for a person on a case that is full keeps its reason, not
   assert.deepEqual(await h.runtime.desk.send(SHOP, state.id, { principal: staff('staff-sara'), text: 'I am here.', key: 'message-1' }), { sent: true }, 'the room of the staff is there');
 });
 
-test('a case holds fifty reasons, and who comes after that is not told that it was added', async () => {
-  const h = await caseBench(ESCALATES);
+test('a case holds fifty reasons; who comes after that is told that their message was added, and nothing is said to be added that was not', async () => {
+  const h = await caseBench(ESCALATES, [HANDOFF]);
   await escalate(h);
   const reason = (index: number) => ({ type: 'reason' as const, data: { why: 'policy' as const, at: '2026-12-24T08:00:00.000Z', turn: `turn_${index}` } });
   await h.cases.add(SHOP, await h.only(), ...Array.from({ length: 49 }, (_, index) => reason(index)));
   const { response } = await escalate(h, { sessionId: 's-2' });
   assert.equal((await h.only()).reasons.length, 50);
-  assert.doesNotMatch(response.text, /It was added/);
-  assert.match(response.text, /has no room for more/);
+  assert.equal((await h.only()).lines.some(({ text }) => text === 'yes' || text === NOTE), true);
+  assert.match(response.text, /It was added to your request/);
+  assert.doesNotMatch(response.text, /no room/);
+  // A workflow brings no message. Nothing of it is on the case, and nobody has less room for messages.
+  await h.begin('to-person');
+  await h.look();
+  assert.match((await h.run()).said.join(' '), /Your request is still in the queue/);
+  assert.doesNotMatch((await h.run()).said.join(' '), /It was added|no room/);
+  await h.runtime.desk.take(SHOP, (await h.only()).id, { principal: staff('staff-sara') });
+  await h.begin('to-person', { id: 'run_2' });
+  await h.look();
+  assert.match((await h.run()).said.join(' '), /A person from “Returns” answers you/);
+  assert.doesNotMatch((await h.run()).said.join(' '), /It was added|no room/);
 });
 
 test('when the message still fits and the answer does not, the message is there, and nothing is said that is not so', async () => {

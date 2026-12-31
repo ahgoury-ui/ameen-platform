@@ -290,10 +290,14 @@ test('a note that is pressed twice is there once, and one of a colleague with th
   await Promise.all([1, 2].map(() => desk.note(SHOP, h.id, { ...SARA, text: 'Called the driver.' })));
   await desk.note(SHOP, h.id, { ...SARA, text: ' Called the driver. ' });
   assert.equal((await h.only()).notes.length, 1);
+  h.clock.advance(10 * MINUTE);
+  await desk.note(SHOP, h.id, { ...SARA, text: 'Called the driver.' });
+  assert.equal((await h.only()).notes.length, 2, 'they called once more');
+  assert.equal((await h.only()).holder?.actedAt, new Date(h.clock.now()).toISOString(), 'and were there');
   await desk.putBack(SHOP, h.id, SARA);
   await desk.take(SHOP, h.id, OMAR);
   await desk.note(SHOP, h.id, { ...OMAR, text: 'Called the driver.' });
-  assert.deepEqual((await h.only()).notes.map(({ by }) => by), ['staff-sara', 'staff-omar']);
+  assert.deepEqual((await h.only()).notes.map(({ by }) => by), ['staff-sara', 'staff-sara', 'staff-omar']);
 });
 
 test('an act that is tried again because the customer wrote meanwhile is on the ledger once', async () => {

@@ -81,6 +81,8 @@ export function after(state: CaseState, { event, sequence }: Placed): CaseState 
 export function foldCase(events: readonly { readonly type: string; readonly data: JsonObject; readonly sequence: number }[]): CaseState | undefined {
   let state: CaseState | undefined;
   for (const { type, data, sequence } of events) {
+    // The last event of a case that was erased. What stands before it is about to be removed, and nobody adds to it.
+    if (type === 'erased') return undefined;
     const placed = { event: { type, data } as unknown as CaseEvent, sequence };
     state = state ? after(state, placed) : begun(placed);
   }

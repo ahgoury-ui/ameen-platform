@@ -175,6 +175,32 @@ test('a case that is opened while its person is erased is taken back, at whateve
   }
 });
 
+test('a case is gone from the moment its erasure closed it, also before its events are removed, and whatever comes in between adds nothing', async () => {
+  for (const stops of [false, true]) {
+    const { cases, node, opening, line, storage, count } = bench();
+    await cases.open(SHOP, opening('case_1'));
+    let between: CaseState | undefined;
+    const events = new Proxy(storage.events, { get: (whole, name) => name !== 'trim' ? (whole as any)[name] : async (...args: Parameters<typeof whole.trim>) => {
+      between = await node().read(SHOP, 'case_1');
+      if (between) await node().add(SHOP, between, { type: 'line', data: line('t:2', 'customer', WORDS) });
+      if (stops) throw new Error('stopped');
+      return whole.trim(...args);
+    } });
+    const erasing = new CaseStore({ ...storage, events, crypto: cryptoRegistry, now: () => START }).erase(SHOP, 'cust-7');
+    if (!stops) await erasing;
+    else {
+      await assert.rejects(erasing, /stopped/);
+      // The job of the case removes what is left, before anybody asks for the erasure again.
+      assert.equal(await cases.settle(SHOP, 'case_1'), undefined);
+      assert.equal(storage.dump().includes('Secretstreet'), false);
+      await cases.erase(SHOP, 'cust-7');
+    }
+    assert.equal(between, undefined);
+    assert.equal(storage.dump().includes('Secretstreet'), false);
+    assert.deepEqual([(await storage.events.read(SHOP, caseStream('case_1'))).length, (await cases.rows(SHOP, {})).rows.length, await count(PERSON_CASES), await count(OPEN_CASES)], [0, 0, 0, 0]);
+  }
+});
+
 test('strangers cannot take all places, and there is an end to the places', async () => {
   const { cases, opening, stranger, storage } = bench();
   for (let index = 0; index < 100; index += 1) await storage.kv.set(SHOP, OPEN_CASES, `s.ses_${index}`, { open: `case_s${index}` });

@@ -1911,6 +1911,10 @@
         {
           "file": "tools/tests/channel-scenario.test.ts",
           "name": "what somebody unknown asks is refused alike on the web, by WhatsApp and on the telephone, and says how to sign in there"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "before a question nothing can be interrupted, what a person wrote neither: whoever spoke over it would not have heard what they agree to"
         }
       ],
       "limits": "The certainty of what was heard is the provider's. What the provider has been given to say is said to its end, some forty seconds at most, also after a stop."
@@ -2478,6 +2482,34 @@
         {
           "file": "apps/widget/tests/telephone.test.ts",
           "name": "without a number nothing of it is there; what belongs to an earlier conversation is not shown, and a second press takes the digits away"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "digits are for one step of one call: looked at again there they are still good, in another call they are not, before they are removed too"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "two calls that read the same digits before either wrote sign in one"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "digits are over by the clock, also where the store still has them, and with the sign-in of the site"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "a fresh proof on the site is no fresh proof in a call"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "eight digits are a sign-in, and where a value was asked for they are that value"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "whoever's sign-in ended has nothing worked on for them any more, and what was worked on meanwhile is neither told nor kept"
+        },
+        {
+          "file": "packages/server/tests/call-parts.test.ts",
+          "name": "an erasure that begins while a step is worked on ends the call, also before it has reached the call, and the answer is told to nobody"
         }
       ],
       "limits": "Whoever is talked into reading the digits out signs a stranger in. The page says so before it shows them, and the digits never give the level of a fresh proof."

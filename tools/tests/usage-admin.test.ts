@@ -9,6 +9,7 @@ import { inTenant, turnOn } from './voice-kit.js';
 
 const [OWNER, OTHER] = ['demo-owner', 'demo-owner-2'];
 const HOTEL = 'demo-hotel';
+const DAY = 86_400_000;
 
 test('a version of a plan is for good, a tenant keeps the one it was given, and both take two people', async (t) => {
   const world = await early(t);
@@ -127,7 +128,7 @@ test('a plan without a channel keeps it from being switched on, and does not cut
 
 test('an erasure closes the last month and keeps its invoice at the platform; trouble with that is recorded and holds no erasure up', async (t) => {
   let broken = false;
-  const world = await early(t, { tenants: [SHOP, HOTEL], wrapStore: watched((call, [, collection]) => {
+  const world = await early(t, { tenants: [SHOP, HOTEL], settings: { invoicesKeptMonths: 12 }, wrapStore: watched((call, [, collection]) => {
     if (broken && call === 'documents.put' && collection === 'control.metering') throw new Error('the store is away');
   }) });
   const { ok, twoPeople } = world;
@@ -153,4 +154,10 @@ test('an erasure closes the last month and keeps its invoice at the platform; tr
   await leave(HOTEL);
   assert.equal((await onPlatform(world, 'platform.tenant.usage_not_settled')).length, 1);
   assert.equal((await onPlatform(world, 'platform.tenant.erased')).length, 2);
+  // It goes when the time that the operator set is over, although the tenant is long gone.
+  const invoices = async (): Promise<number> => (await ok(PLATFORM, 'demo-operator', '/platform/invoices')).items.length;
+  assert.equal(await invoices(), 1);
+  await world.later(396 * DAY);
+  await world.server.caretaker.round();
+  assert.deepEqual([await invoices(), (await onPlatform(world, 'billing.invoice.removed')).map(({ tenantId }) => tenantId)], [0, [SHOP]]);
 });

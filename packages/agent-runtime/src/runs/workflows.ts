@@ -13,6 +13,7 @@ import { decisionOf } from './approval.js';
 import { endState, withSaid } from './moves.js';
 import { RunLost, type Held, type RunStore } from './store.js';
 import { BOUNDS, type RunRecord } from './types.js';
+import { detailOf, queryOf, viewOf, type RunDetail, type RunListOptions, type RunView } from './view.js';
 import { Walk } from './walk.js';
 
 export const DECIDE_PERMISSION = 'actions.confirm';
@@ -29,6 +30,10 @@ export interface WorkflowDeps {
   readonly tenantOf: (scope: TenantScope) => Promise<Tenant>;
 }
 
+export interface RunPage {
+  readonly items: readonly RunView[];
+  readonly cursor?: string;
+}
 export interface ByStaff {
   readonly principal: Principal;
 }
@@ -42,6 +47,9 @@ export interface DecideInput extends ByStaff {
 export interface WorkflowRuns {
   /** Looks at a run and brings it on as far as it goes with nobody there. `gone`: it ended or is no more; `nothing`: its time has not come. */
   look(scope: TenantScope, job: { readonly runId: string }): Promise<'done' | 'nothing' | 'busy' | 'gone'>;
+  /** The runs of a tenant, a page at a time. Who may see them is asked before this is called. */
+  list(scope: TenantScope, options?: RunListOptions): Promise<RunPage>;
+  get(scope: TenantScope, runId: string): Promise<RunDetail>;
   /** A member of staff says yes or no to what an approval covers. */
   decide(scope: TenantScope, runId: string, input: DecideInput): Promise<void>;
   /** A member of staff reports that something happened that the run waits for, or will. */
@@ -110,6 +118,23 @@ export class Workflows implements WorkflowRuns {
       if (error instanceof RunLost) return 'busy';
       throw error;
     }
+  }
+
+  /** What the actions are called now. Without packs that can be served, runs are shown without it. */
+  async #names(scope: TenantScope): Promise<PackView> {
+    return loadPackView(this.#deps.options.packs, scope).catch(() => NOTHING);
+  }
+
+  async list(scope: TenantScope, options: RunListOptions = {}): Promise<RunPage> {
+    const { records, cursor } = await this.#deps.runs.list(scope, queryOf(options));
+    const view = records.length > 0 ? await this.#names(scope) : NOTHING;
+    return { items: records.map((record) => viewOf(this.#deps.crypto, view, record)), ...(cursor === undefined ? {} : { cursor }) };
+  }
+
+  async get(scope: TenantScope, runId: string): Promise<RunDetail> {
+    const held = await this.#deps.runs.read(scope, runId);
+    if (!held) throw fail(ErrorCodes.NOT_FOUND, 'run_unknown');
+    return detailOf(this.#deps.crypto, await this.#names(scope), held.record);
   }
 
   async #audit(scope: TenantScope, record: RunRecord, type: string, actor: ActorRef, data: JsonObject): Promise<number> {

@@ -4,7 +4,7 @@
  * else brings it on, the job that looks at it again is in the queue: no run is forgotten, and no
  * timer is held in memory.
  */
-import { ErrorCodes, canonicalJson, createPersonIndex, isPlatformError, type CryptoRegistry, type DocumentStore, type ErasurePort, type JobQueue, type JsonObject, type KeyValueStore, type PersonIndex, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, canonicalJson, createPersonIndex, isPlatformError, type CryptoRegistry, type DocumentQuery, type DocumentStore, type ErasurePort, type JobQueue, type JsonObject, type KeyValueStore, type PersonIndex, type TenantScope } from '@ameen/kernel';
 import { BOUNDS, type RunRecord } from './types.js';
 import { RunFault } from './values.js';
 
@@ -62,6 +62,11 @@ export class RunStore {
   async read(scope: TenantScope, runId: string): Promise<Held | undefined> {
     const found = await this.#deps.documents.get<JsonObject>(scope, RUNS, runId);
     return found && { record: found.value as unknown as RunRecord, version: found.version };
+  }
+
+  async list(scope: TenantScope, query: DocumentQuery): Promise<{ readonly records: readonly RunRecord[]; readonly cursor?: string }> {
+    const { items, cursor } = await this.#deps.documents.query<JsonObject>(scope, RUNS, query);
+    return { records: items.map(({ value }) => value as unknown as RunRecord), ...(cursor === undefined ? {} : { cursor }) };
   }
 
   async #put(scope: TenantScope, record: RunRecord, version: number): Promise<number> {

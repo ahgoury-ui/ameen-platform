@@ -76,6 +76,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Cost and quality by the day | `/costs`, `/quality` (`days`, 1 to 90), `/quality/evaluations` |
 | Approvals, emergencies | `/changes`, `/changes/:id/effect`, `/break-glass` |
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
+| Workflows | `/workflow-runs`, `/workflow-runs/:id`, and `decision`, `event` and `end` below one |
 | People's data | `/consent`, `/data-requests`, `/retention` |
 | Audit | `/audit` |
 | Security events to a SIEM | `/security-export`; guide [Security events](security-export.md) |

@@ -108,10 +108,11 @@ export function memoryStorage(now: () => number): Storage & Failing {
         late();
         return documents.delete(name);
       },
-      async query(scope: { tenantId: string }, collection: string, { where = {}, orderBy, limit = 100 }: { where?: JsonObject; orderBy?: { field: string; direction: string }; limit?: number } = {}) {
+      async query(scope: { tenantId: string }, collection: string, { where = {}, orderBy, limit = 100, cursor = '0' }: { where?: JsonObject; orderBy?: { field: string; direction: string }; limit?: number; cursor?: string } = {}) {
         const rows = [...documents].filter(([name, { value }]) => name.startsWith(`${scope.tenantId}/${collection}/`) && Object.entries(where).every(([field, wanted]) => value[field] === wanted)).map(([, row]) => structuredClone(row));
         if (orderBy) rows.sort((a, b) => (String(a.value[orderBy.field]) < String(b.value[orderBy.field]) ? -1 : 1) * (orderBy.direction === 'asc' ? 1 : -1));
-        return { items: rows.slice(0, limit) };
+        const end = Number(cursor) + limit;
+        return { items: rows.slice(Number(cursor), end), ...(end < rows.length ? { cursor: String(end) } : {}) };
       },
     },
     jobs: {

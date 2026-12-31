@@ -27,6 +27,8 @@ export function shown(value: Json | undefined, show: Show, locale: string, texts
       return value === true ? texts['v.yes'] : texts['v.no'];
     case 'state':
       return stateOf(texts, compact(value));
+    case 'waits':
+      return texts[`w.${compact(value)}` as 'w.time'] ?? compact(value);
     case 'list':
       return Array.isArray(value) ? (value.length === 0 ? undefined : value.map(compact).join(texts['u.comma'])) : compact(value);
     case 'title': {

@@ -26,7 +26,7 @@ Date: 2026-12-31. Work package: WP17, part B. Written before the code; what the 
 
 ## Where a run lives
 
-One document in `runtime.runs`, sealed but for the two fields it is found by (`waitsFor`, `endedAt`). It holds:
+One document in `runtime.runs`, sealed but for the fields it is found and ordered by (`waitsFor`, `startedAt`, `endedAt`). It holds:
 
 - the workflow *as it was when the run began*, with pack, version and digest;
 - the customer's id and language, and the persons the run counts as;

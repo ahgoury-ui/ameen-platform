@@ -1,9 +1,12 @@
 /** Who a caller is: nobody by their number, and a customer only by the digits the site shows them, for this call and for no longer than their sign-in there. Decision 0126. */
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { SecretValue, withTenant } from '@ameen/kernel';
 import { demoStaff } from '../lib/demo.mjs';
 import { watched } from './admin-helpers.js';
-import { CALLER, SHOP, KEY_SECONDS, lineTest, said, scope } from './call-kit.js';
+import { CALLER, SHOP, KEY_SECONDS, eachLine, said, scope } from './call-kit.js';
+
+const lineTest = eachLine((name, run) => void test(name, run));
 
 const MINUTE = 60_000;
 const IN = /You are signed in for this call/;

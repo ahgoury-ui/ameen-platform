@@ -1,10 +1,13 @@
 /** What a caller hears, from the first word to the last: the notice, the keys, silence, and a member of staff. Decision 0126. */
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import type { JsonObject } from '@ameen/kernel';
 import { QUEUES } from './admin-helpers.js';
 import type { SimulatedCall } from '../lib/call-simulator.mjs';
-import { SHOP, callWorld, lineTest, said } from './call-kit.js';
+import { SHOP, callWorld, eachLine, said } from './call-kit.js';
 import { key } from './server-helpers.js';
+
+const lineTest = eachLine((name, run) => void test(name, run));
 
 const turns = async (world: Awaited<ReturnType<typeof callWorld>>): Promise<number> => (await world.ledger(SHOP, 'runtime.turn.completed')).length;
 

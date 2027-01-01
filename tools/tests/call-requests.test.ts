@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import { createCallSimulator, wrongIn } from '../lib/call-simulator.mjs';
 import { send, type Answer } from '../lib/http-client.mjs';
 import { actionsOf, telnyxKeys } from '../lib/call-simulator-telnyx.mjs';
-import { NOON, NOTHING, CALLER, NUMBER, SHOP, lineTest, said, scope, type CallWorld } from './call-kit.js';
+import { NOON, NOTHING, CALLER, NUMBER, SHOP, eachLine, said, scope, type CallWorld } from './call-kit.js';
+
+const lineTest = eachLine((name, run) => void test(name, run));
 
 const HOTEL = 'demo-hotel';
 const ANSWER = '/v1/calls/answer';

@@ -1,10 +1,13 @@
 /** The row of steps of a call: each is done once, on whichever server and however often the provider asks; what may not go on ends with a sentence. Decision 0126. */
 import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import type { RuntimeMode } from '@ameen/agent-runtime';
 import { withTenant } from '@ameen/kernel';
 import type { SimulatedCall } from '../lib/call-simulator.mjs';
 import { watched } from './admin-helpers.js';
-import { NOON, NOTHING, SHOP, callWorld, lineTest, said, scope, type CallOptions, type CallWorld } from './call-kit.js';
+import { NOON, NOTHING, SHOP, callWorld, eachLine, said, scope, type CallOptions, type CallWorld } from './call-kit.js';
+
+const lineTest = eachLine((name, run) => void test(name, run));
 
 const MINUTE = 60_000;
 const actor = { kind: 'staff', id: 'demo-security' } as const;

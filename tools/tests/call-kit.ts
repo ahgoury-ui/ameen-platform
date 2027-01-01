@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import type { TestContext } from 'node:test';
 import { callWords, figuresOf } from '@ameen/channels';
 import { cryptoRegistry, platformScope, tenantScope, withTenant, type Tenant } from '@ameen/kernel';
 import { startServer, type ServerOptions } from '@ameen/server';
@@ -72,10 +72,18 @@ export const NOTHING: Readonly<Record<LineForm, number>> = { vonage: 204, telnyx
 export const KEY_SECONDS: Readonly<Record<LineForm, number>> = { vonage: 3, telnyx: 5 };
 export const said = (heard: readonly Said[]): string => heard.map(({ text }) => text).join('\n');
 
-/** One test for each provider of lines there is. The world it is given is of that one. */
-export function lineTest(name: string, run: (t: TestContext, world: typeof callWorld, form: LineForm) => Promise<void>): void {
-  test(name, (t) => run(t, callWorld, 'vonage'));
-  test(`${name} (Telnyx)`, (t) => run(t, (context, options) => callWorld(context, { ...options, form: 'telnyx' }), 'telnyx'));
+type LineTest = (name: string, run: (t: TestContext, world: typeof callWorld, form: LineForm) => Promise<void>) => void;
+
+/**
+ * One test for each provider of lines there is. The world it is given is of that one. `start` is
+ * written in the file of the tests: a test is recorded under the file it is started in, and there
+ * the threat model looks for it.
+ */
+export function eachLine(start: (name: string, run: (t: TestContext) => Promise<void>) => void): LineTest {
+  return (name, run) => {
+    start(name, (t) => run(t, callWorld, 'vonage'));
+    start(`${name} (Telnyx)`, (t) => run(t, (context, options) => callWorld(context, { ...options, form: 'telnyx' }), 'telnyx'));
+  };
 }
 
 export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600, onAsk, environment: more = {}, fetcher, held, two = false, form = 'vonage' }: CallOptions = {}): Promise<CallWorld> {

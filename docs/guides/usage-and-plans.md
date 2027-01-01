@@ -80,7 +80,7 @@ One hour after a month is over the caretaker closes it and makes an invoice for 
 A closed month stays closed, so no single clock may close one. The servers keep a time together that moves with their rounds, and a clock more than **three days** ahead of it is not believed: no month is closed on it, no invoice is made or removed. **Time by which months are closed** shows both, the log has `usage.trouble` with `the clock of this server` in every round, and the platform's ledger has `metering.time.doubted`, once for a day of the kept time.
 
 - **The clock is wrong:** set it right. Nothing else is needed.
-- **The clock is right, and no server ran for more than three days:** press **Say which day it is** (`POST /platform/usage/time`). It is taken only when the server that answers has the same day itself. One person may, with a reason; the ledger has `metering.time.confirmed`.
+- **The clock is right, and no server ran for more than three days, or a backup older than that was brought back:** press **Say which day it is** (`POST /platform/usage/time`). It is taken only when the server that answers has the same day itself. One person may, with a reason; the ledger has `metering.time.confirmed`.
 
 **If months were closed that are not over**, for instance because the very first round of a new platform ran with a wrong clock, everything now counts in one month far ahead, and a limit that stops turns customers away until then. No tool opens a month again. Two people of the operator repair it with what is there:
 

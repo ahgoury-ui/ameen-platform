@@ -96,6 +96,9 @@ export function createEnds(all: EndDeps): Ends {
   const { deps, book } = all;
   const { clock, metering, signUp, onTrialTrouble } = deps;
 
+  /** Not any more once its time is over: nobody is told that something will end which has. */
+  const isNear = ({ endsAt }: TrialRecord, days: number): boolean => clock.now() >= Date.parse(endsAt) - days * DAY_MS && clock.now() < Date.parse(endsAt);
+
   async function one(id: string, record: TrialRecord, time: number): Promise<void> {
     const isOver = record.state === 'open' && time >= Date.parse(record.endsAt);
     const isLeft = record.state === 'making' && clock.now() - Date.parse(record.touchedAt) > GIVEN_UP_MS;
@@ -103,7 +106,7 @@ export function createEnds(all: EndDeps): Ends {
     const begun = isOver || isLeft ? await book.records.change(id, (now) => (now.state === record.state && now.touchedAt === record.touchedAt ? ending({ why: isOver ? 'time' : 'unfinished', by: ITSELF })(now) : undefined)) : undefined;
     const last = begun ?? record;
     if (last.state === 'ending') return goOn(all, id, last);
-    if (signUp && record.state === 'open' && !record.warned && clock.now() >= Date.parse(record.endsAt) - signUp.settings.warnDays * DAY_MS) await warn(all, id);
+    if (signUp && record.state === 'open' && !record.warned && isNear(record, signUp.settings.warnDays)) await warn(all, id);
   }
   return Object.freeze({
     async end(id, said) {

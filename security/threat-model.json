@@ -2940,6 +2940,145 @@
       "limits": "No system that sends invoices is in the repository; one that is put in has to hold the same id twice as one, and the tests of the port check that."
     },
     {
+      "id": "edge-trial-sign-in",
+      "title": "A mailed link works once and for half an hour, and the sign-in it leads to opens one trial: it is looked up in the data of that trial alone, is nothing at another tenant or at the operator's console, and nobody else gets into a trial",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "elevation_of_privilege"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/trials.test.ts",
+          "name": "a link holds for half an hour, and a code nobody was sent opens nothing"
+        },
+        {
+          "file": "tools/tests/trial-sign-in.test.ts",
+          "name": "the words of a trial open that trial and nothing else, each on its own side"
+        },
+        {
+          "file": "tools/tests/trial-sign-in.test.ts",
+          "name": "nobody else gets into a trial: not without a sign-in, not with a token of a tenant, and not the operator"
+        },
+        {
+          "file": "tools/tests/trial-sign-in.test.ts",
+          "name": "a sign-in ends with its hours, with signing out, and with the trial, and takes the chat with it"
+        },
+        {
+          "file": "tools/tests/trial-way.test.ts",
+          "name": "the pages: opening a link does nothing, each says what it is for, and a form of another site is refused"
+        },
+        {
+          "file": "tools/tests/trial-way.test.ts",
+          "name": "a word leads in once and within a minute; whoever comes without one is told how to get in"
+        }
+      ],
+      "limits": "It proves that somebody reads the mails of an address, and no more. Whoever reads them gets in."
+    },
+    {
+      "id": "edge-trial-rule",
+      "title": "One rule closes every route that changes something or gives out a file to a trial, also one that is added later; a trial reaches no other system, and no model the operator did not name",
+      "layer": "edge",
+      "stride": [
+        "elevation_of_privilege",
+        "information_disclosure"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/trial-sign-in.test.ts",
+          "name": "no route that changes something or gives out a file is open to a trial, whatever roles its person had, but three"
+        },
+        {
+          "file": "tools/tests/trial-sign-in.test.ts",
+          "name": "a trial reaches no other system, and asks no model unless the operator names one, and then only that and so much a day"
+        },
+        {
+          "file": "packages/server/tests/trials.test.ts",
+          "name": "the guard for outgoing requests has no way out for a trial, by either of its doors"
+        },
+        {
+          "file": "tools/tests/trial-end.test.ts",
+          "name": "nobody makes, changes, erases or restores a trial in the way of a tenant, and nobody takes an id of its form"
+        }
+      ]
+    },
+    {
+      "id": "edge-trial-limits",
+      "title": "Sign-up is off until two people open it and one closes it at once; each limit is asked before any work, the places hold exactly, and no visitor can put a word of their own into a letter",
+      "layer": "edge",
+      "stride": [
+        "denial_of_service",
+        "tampering"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/trials.test.ts",
+          "name": "only what is an address is written to, and nothing a visitor writes is in a letter"
+        },
+        {
+          "file": "tools/tests/trials.test.ts",
+          "name": "the limits are asked before a letter is made, and the page says the same whether an address is known or not"
+        },
+        {
+          "file": "tools/tests/trials.test.ts",
+          "name": "the last place is taken once, however many come for it, and a place that is free again is given again"
+        },
+        {
+          "file": "tools/tests/trials.test.ts",
+          "name": "so many a day and no more, also when places are free"
+        },
+        {
+          "file": "tools/tests/trials.test.ts",
+          "name": "two clicks, two links and two servers make one trial, whichever write the other comes between"
+        },
+        {
+          "file": "tools/tests/trials.test.ts",
+          "name": "off until two people open it with a plan that stops something; one closes it, and what was asked before does not open it again"
+        },
+        {
+          "file": "tools/tests/trial-way.test.ts",
+          "name": "closed and full are said in words, in the language of the page, and one network cannot press for ever"
+        }
+      ],
+      "limits": "Somebody with many networks can fill the places for a while, and somebody who knows an address can use up its links for a day. There is no riddle for robots."
+    },
+    {
+      "id": "edge-trial-address",
+      "title": "The address of somebody who signed up is in the link and in the record of their trial and nowhere else, cannot be read in the files, and goes when the trial begins to end; a trial ends by itself, whatever stops in between",
+      "layer": "edge",
+      "stride": [
+        "information_disclosure",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/trials.test.ts",
+          "name": "the address is in the link and in the record, and nowhere else: no ledger, no log, no name, nothing of the trial"
+        },
+        {
+          "file": "tools/tests/trial-personal.test.ts",
+          "name": "every group of things the store holds of a trial, and the platform of all trials, is on the list of decision 0113"
+        },
+        {
+          "file": "tools/tests/trial-personal.test.ts",
+          "name": "whoever reads the files of the store finds no address in them, neither before the link is used nor after"
+        },
+        {
+          "file": "tools/tests/trial-end.test.ts",
+          "name": "a trial ends with its days: a letter before, then out of service, then everything of it erased, and a receipt without the address"
+        },
+        {
+          "file": "tools/tests/trial-end.test.ts",
+          "name": "one wrong clock erases nothing, and no trial is warned about or ended because a server knows no time yet"
+        },
+        {
+          "file": "tools/tests/trial-end.test.ts",
+          "name": "the operator ends one at once, finds one by its address, and both are on record without it"
+        }
+      ],
+      "limits": "The mail service of the operator gets the address and keeps what it keeps. A backup holds the address until it is replaced."
+    },
+    {
       "id": "apps-text",
       "title": "The widget and the console draw what came as text: markup of a customer, a model or a tenant is never run, and only web addresses become links",
       "layer": "apps",

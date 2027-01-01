@@ -89,6 +89,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search`; for pictures `…/page`, `…/original` and `…/figures` of a source (guide [Knowledge](knowledge.md)) |
 | Receipts, evidence for auditors | `/receipts`, `/evidence/frameworks`, `/evidence/packs` (guide [Evidence](evidence.md)) |
 | Configuration as code | `/bundle` |
+| Trials of the platform | `/platform/trials`, and `sign-up`, `sign-up/close`, `find` and `:id/end` below it (guide [Self-serve trials](trials.md)) |
 | The platform | `/platform/tenants`, `/platform/usage`, `/platform/plans`, `/platform/invoices`, `/platform/models`, `/platform/models/evidence`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
 
 ## Cost and quality

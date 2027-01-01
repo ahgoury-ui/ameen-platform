@@ -64,6 +64,16 @@ test('one wrong clock erases nothing, and no trial is warned about or ended beca
   assert.equal(await statusOf(world, id), 'suspended');
 });
 
+test('with no days of warning there is no letter about the end, also not in the moment in which it ends', async (t) => {
+  const world = await trialWorld(t, { signUp: { days: 1, warnDays: 0 } });
+  const id = await world.trial();
+  await world.later(DAY + MINUTE, true);
+  // The time that is believed is behind this server's clock, so the trial is not ended yet.
+  await tend(world);
+  assert.equal(await statusOf(world, id), 'active');
+  assert.equal((await world.letters()).length, 1, 'the link and nothing else');
+});
+
 test('the operator ends one at once, finds one by its address, and both are on record without it', async (t) => {
   const world = await trialWorld(t);
   const id = await world.trial();

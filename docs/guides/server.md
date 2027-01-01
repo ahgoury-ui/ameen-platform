@@ -9,6 +9,7 @@ npm ci
 npm run start:demo       # http://localhost:8090 has a page per demo tenant, each with the widget
 npm run e2e              # the same, as a script without a browser
 npm run start:whatsapp   # the demo with a telephone that writes by WhatsApp, without an account (guide "WhatsApp")
+npm run start:sign-up    # the demo with a page on which anybody makes a trial for themselves; its letters are shown, not sent (guide "Self-serve trials")
 npm run start:call       # the demo with a telephone call, without an account, and the voice in one chat (guide "Telephone")
 ```
 
@@ -73,6 +74,8 @@ A JSON file. Unknown settings are refused. Secrets are references.
 `speech` names the providers that hear and speak for customers who talk, none by default ([Voice](voice.md)).
 
 `invoicesKeptMonths` says for how many months invoices are kept, 12 to 360; without it nothing removes one ([Usage and plans](usage-and-plans.md#invoices)).
+
+`signUp` opens a page on which anybody makes a trial for themselves, once two people have said so; without it there is none ([Self-serve trials](trials.md)).
 
 `consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
 

@@ -16,12 +16,12 @@ A tenant like any other, in the same store, behind the same checks, with one thi
 ## The way in
 
 1. **The page** has its own host, `signUp.host`. *The host of the operator's console* was the other idea; an operator may want that one closed to the world, and two sign-ins on one host share their cookies. Without a script; English and Arabic.
-2. **Before any work the limits are asked**, from the cheapest: of this process for the address on the network, then in the store for the network (an IPv6 one by its first 64 bits), for the address, for all mails of the day, and whether there is a place. All are counted before the mail is made.
+2. **Before any work the limits are asked**, from the cheapest: of this process for the address on the network, then in the store for the network (an IPv6 one by its first 64 bits), for the address, for all mails of the day, and whether there is a place. All are counted before the mail is made, and the one for the day counts everybody who asks, whether a letter goes out or not: otherwise the answer would tell which it was.
 3. **The mail** is ours to the letter. The visitor chooses its language and nothing else. It has a link for 30 minutes.
 4. **The link** opens the second page, which does nothing until its button is pressed, because programs that look into mails open links too. It works once. The browser that asked is known by a cookie and goes on with the button; any other is shown the address in part and asked whether it is theirs, so that nobody is led into somebody else's trial without a word. Pressed twice, or again after a server stopped, it goes on for the browser that used it first, for as long as the link would have held.
 5. **The trial is made**, and the browser is sent to its host with a word that holds for a minute and once. There it gets its sign-in.
 
-**What is not told.** Whether an address is known: the page says the same for a new address, for one that has a trial, and for one that had too many mails today, and the mail is sent after the answer. Whoever has a trial and asks again gets a link that leads back into it. Only what is true for everybody is said in words: closed, full, too many requests from this network.
+**What is not told.** Whether an address is known: the page says the same for a new address, for one that has a trial, and for one that had too many mails today, and the mail is sent after the answer. When every place is taken, a new address and one with a trial are told so alike, and only the second gets a letter. Whoever has a trial and asks again gets a link that leads back into it. Only what is true for everybody is said in words: closed, full, too many requests from this network.
 
 ## The sign-in, the most dangerous part
 
@@ -42,7 +42,7 @@ A trial has no identity provider, and the platform did not sign anybody in befor
 
 One rule (`packages/control-plane/src/trials/may.ts`): in a trial every route that changes something, or that gives out a file, is refused, except those that carry a mark of their own. Three do: searching conversations, checking the ledger, and the trial's own kill switch. So a route that somebody adds is closed to trials until they think of them. The roles do not hold most of it either; the rule does not rely on that, and the test goes through the whole table with all roles.
 
-Beside it, for what does not come by a route: the guard for outgoing requests refuses every address for the id of a trial, and the operator cannot give one a host, a token issuer, another record or another plan. A model is asked only where the operator names its routes and a number of tokens for a day; otherwise a trial is answered by rules. Where the deployment has the offline model that is used. Trials are left out when a new model is judged by its traffic.
+Beside it, for what does not come by a route: the guard for outgoing requests refuses every address for the id of a trial, and the operator cannot give one a host, a token issuer, another record or another plan. A model is asked only where the operator names its routes and a number of tokens for a day; otherwise a trial is answered by rules: its limits then name a route that does not exist and no tokens, each of which alone keeps every model away. Where the deployment has the offline model that is used. Trials are left out when a new model is judged by its traffic.
 
 ## Making one
 
@@ -52,13 +52,13 @@ Places are names in one record, so "at most 50" holds exactly, also for servers 
 
 ## Its end
 
-After the days of the operator (14 unless set, 90 at most) the trial is no longer served, by the clock of the server that is asked. Erasing cannot be taken back, so it goes by the time that months are closed by, which one wrong clock does not move. Some days before, a mail says so. It goes out of service, rests for 15 minutes as every tenant does before an erasure, and is erased by the same function that erases any tenant. Then the record with the address goes, and last the place is free. The platform's ledger keeps that a trial was made and ended, when, and why: no address and no digest of one.
+After the days of the operator (14 unless set, 90 at most) the trial is no longer served, by the clock of the server that is asked. Erasing cannot be taken back, so it goes by the time that months are closed by, which one wrong clock does not move. Some days before, a mail says so. It goes out of service, rests for 15 minutes as every tenant does before an erasure, and is erased by the same function that erases any tenant. The address left the record when the ending began, and what led from it to the trial before that. Last the record goes and the place is free. The platform's ledger keeps that a trial was made and ended, when, and why: no address and no digest of one.
 
-One person of the operator can end one at once, and so can the person themselves on the chat page. One person can close sign-up at once; opening needs two, and names the plan. A plan that stops nothing is not accepted for it. Closing ends no trial that runs; it sends no more links, also not into those.
+One person of the operator can end one at once, and so can the person themselves on the page of the trial. One person can close sign-up at once; opening needs two, and names the plan. A plan that stops nothing is not accepted for it. Closing ends no trial that runs; it sends no more links, also not into those.
 
 ## The address
 
-It is personal data of somebody who is nobody's customer yet. It is in the link (30 minutes) and in the record of the trial, both sealed in the platform's own data, and in no log, no ledger, no metric and no data of the trial. What counts and finds it is a digest under a key of the store. The operator finds a trial by its address, which is on record, and ending it erases both. [0113](0113-where-personal-data-is.md) lists the places.
+It is personal data of somebody who is nobody's customer yet. It is in the link (30 minutes) and in the record of the trial, both in the platform's own data, sealed like everything the store keeps in files or a database ([0117](0117-sealed-at-rest.md)), and in no log, no ledger, no metric and no data of the trial. What counts and finds it is a digest under a key of the store. The operator finds a trial by its address, which is on record, and ending it erases it there. A link that is still out goes with its half hour. [0113](0113-where-personal-data-is.md) lists the places.
 
 - *Remembering addresses after the end*, so that each has one trial for ever, was refused: it would keep what we say is gone. Whoever comes back after the end gets another trial, within the limits.
 
@@ -71,8 +71,17 @@ It is personal data of somebody who is nobody's customer yet. It is in the link 
 
 A letter that could not be sent is in the log without its address, and the person asks again.
 
+## The pages in a browser
+
+- The page behind a letter speaks the language of the letter, and the console that of the page that led to it. The browser test found both otherwise: it goes the whole way with the keyboard, in both languages.
+- The chat on the page of the trial is the widget as any site has it, with one thing new: `data-question` writes a first question into its field. Sending it is left to the person, so that the first thing said to the assistant is theirs.
+- `npm run start:sign-up` does all of it on one's own computer. The links have to name the port the server was given, so `signUp.port` takes `"own"`.
+
 ## Known limits
 
+- The word in the address after the link is good for whoever has it in that minute: somebody who sends it on leads another browser into their own trial. There is nothing but made-up data and what they typed.
+- Somebody who knows an address can use up its links for the day.
+- The record that a trial was opened is written just before it goes into service. A server that stops in between and is not followed by anybody leaves "opened" and then "ended: unfinished".
 - Whoever reads the mails of somebody can open their trial. That is all a proved address means.
 - Addresses are cheap: a limit for each address holds nobody up who has a domain. What bounds the harm are the limits for the network, the day and the places. Somebody with many networks can fill the places; the page then says that it is full. There is no riddle for robots, because those we know send visitors to a third company.
 - `name+anything@` counts as `name@`. Other ways to write one mailbox are not known to us.

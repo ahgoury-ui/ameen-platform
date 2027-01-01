@@ -94,7 +94,7 @@ const replying = (answer) => (request, response) => {
  * Opens the site. `settings` are what the server must be started with, `seed` makes the tenants once it runs.
  * @param {number} port
  * @param {Outside} [outside] for a server that is not on this machine: the consoles are then reached over TLS as well
- * @param {{ readonly whatsapp?: boolean, readonly calls?: boolean, readonly signUp?: boolean, readonly packsOf?: Readonly<Record<string, string>> }} [more] `packsOf`: the demo tenants, each with its pack; `whatsapp`: with a telephone that writes to the tenants; `calls`: with one that calls them; `signUp`: with a page on which anybody makes a trial, and one that shows its letters; for a server on this machine that is given `environment`
+ * @param {{ readonly whatsapp?: boolean, readonly calls?: boolean | 'telnyx', readonly signUp?: boolean, readonly packsOf?: Readonly<Record<string, string>> }} [more] `packsOf`: the demo tenants, each with its pack; `whatsapp`: with a telephone that writes to the tenants; `calls`: with one that calls them, of Vonage or as said; `signUp`: with a page on which anybody makes a trial, and one that shows its letters; for a server on this machine that is given `environment`
  */
 export async function openDemoSite(port, outside, { whatsapp = false, calls = false, signUp = false, packsOf = DEMO_TENANTS } = {}) {
   const signIn = createDemoSignIn();
@@ -103,7 +103,7 @@ export async function openDemoSite(port, outside, { whatsapp = false, calls = fa
   let pages;
   /** @type {ReturnType<typeof createDemoWhatsApp> | undefined} */
   let phones;
-  const line = calls ? createDemoCalls({ tenants }) : undefined;
+  const line = calls ? createDemoCalls({ tenants, telnyx: calls === 'telnyx' }) : undefined;
   const systems = createDemoSystems();
   const trials = signUp ? await createDemoSignUp(page) : undefined;
   let [api, base] = [0, ''];
@@ -124,7 +124,7 @@ export async function openDemoSite(port, outside, { whatsapp = false, calls = fa
     if (at === 'GET /staff' || at === 'GET /staff/operator') return pages.choose(searchParams, second === 'operator');
     if (at === 'POST /staff' || at === 'POST /staff/operator') return pages.chosen(await formOf(request), second === 'operator');
     if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return { status: 200, type: 'text/plain', text: signIn.token(second, CUSTOMER, { groups: ['members'] }) };
-    if (at === 'GET /') return html(homePage(tenants, api, base, phones !== undefined, calls, trials !== undefined));
+    if (at === 'GET /') return html(homePage(tenants, api, base, phones !== undefined, calls !== false, trials !== undefined));
     if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api, searchParams.get('lang') === 'ar' ? WORDS.ar : WORDS.en));
     return { status: 404, type: 'text/plain', text: 'not found' };
   };

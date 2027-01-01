@@ -1,6 +1,6 @@
 /** The telephone of the server, put together: who is believed, what a call becomes, and what is kept of it. Decision 0126; how to set it up: docs/guides/telephone.md. */
 import type { AgentRuntime } from '@ameen/agent-runtime';
-import { CALL_NOTICE_VERSION, callWords, createCallLine, type CallLine, type Script } from '@ameen/channels';
+import { CALL_NOTICE_VERSION, callWords, createCallLine, createTelnyxLine, type CallHeaders, type CallLine, type Script } from '@ameen/channels';
 import type { Identity } from '@ameen/identity';
 import {
   ErrorCodes, PlatformError, currentTenant, isPlatformError, isoTimestamp, type AuditLedgerPort, type Clock, type CryptoRegistry, type DataSubjectSource, type JsonValue, type KeyValueStore, type LocalizedText, type PackRegistryPort, type Principal, type TenantKeysPort, type TenantScope, type TurnRequest, type TurnRunnerPort,
@@ -13,7 +13,7 @@ import { errorFields, type Log } from '../log.js';
 import { CODE_MS, createCodes } from './codes.js';
 import { callsSource } from './personal.js';
 import { createRecords, signedInNow, type Records } from './record.js';
-import { CALLS_PASSES, createCallSettings, type CallSettingsStore } from './settings.js';
+import { CALLS_PASSES, CALLS_PASSES_BY, createCallSettings, providerOf, type CallProvider, type CallSettingsStore } from './settings.js';
 import { Steps } from './steps.js';
 import { Talk } from './talk.js';
 import { createCallTime } from './time.js';
@@ -45,20 +45,28 @@ export interface CallsDeps {
 export interface Incoming {
   readonly host: string;
   readonly bytes: Uint8Array;
-  readonly authorization: string | undefined;
+  readonly headers: CallHeaders;
+}
+/** What the provider is answered with. `text`: as it goes out. */
+export interface CallReply {
+  readonly type: CallLine['form'];
+  readonly text: string;
 }
 export interface Calls {
   readonly settings: CallSettingsStore;
   /** What is approved with the channel, in words. */
   readonly passes: LocalizedText;
+  /** The same for each provider there is, and for what somebody wants to set. */
+  readonly passesBy: Readonly<Record<CallProvider, LocalizedText>>;
+  passesFor(settings: unknown): LocalizedText;
   /** Where the provider asks when a call comes in, and tells what became of one. */
   readonly answerPath: string;
   readonly eventPath: string;
-  /** Rejects with `unauthenticated` for what the provider did not sign, and with `forbidden` for a call to a number that is not the tenant's. `undefined`: there is nothing to do any more. */
-  answer(scope: TenantScope, request: Incoming): Promise<JsonValue | undefined>;
+  /** Rejects with `unauthenticated` for what the provider did not sign, and with `forbidden` for a call to a number that is not the tenant's. `undefined`: there is nothing to do any more, and the provider takes an empty answer. */
+  answer(scope: TenantScope, request: Incoming): Promise<CallReply | undefined>;
   /** `step` as the address has it. It is read when the signature is known to be good. */
-  step(scope: TenantScope, request: Incoming, step: string | null): Promise<JsonValue | undefined>;
-  event(scope: TenantScope, request: Incoming): Promise<void>;
+  step(scope: TenantScope, request: Incoming, step: string | null): Promise<CallReply | undefined>;
+  event(scope: TenantScope, request: Incoming): Promise<CallReply | undefined>;
   /** The digits by which somebody who has signed in on the site signs in in a call. */
   offer(scope: TenantScope, who: Principal): Promise<{ readonly digits: string; readonly seconds: number }>;
   readonly source: DataSubjectSource;
@@ -111,12 +119,29 @@ async function nameOf(records: Pick<Records, 'get'>, now: number, scope: TenantS
   return signedIn.name;
 }
 
+/** What the second person approves: the words of the provider the setting names. */
+const passesFor = (given: unknown) => (((given ?? {}) as { readonly provider?: unknown }).provider === 'telnyx' ? CALLS_PASSES_BY.telnyx : CALLS_PASSES);
+/** In the form of the provider, and of nothing what it takes for nothing. */
+const replied = ({ form: type, nothing }: CallLine, value: JsonValue | undefined = nothing): CallReply | undefined => (value === undefined ? undefined : { type, text: typeof value === 'string' ? value : JSON.stringify(value) });
+
+/** Nothing of a request is looked at before the provider is known to have sent it. */
+function signing({ secrets, crypto }: Pick<CallsDeps, 'secrets' | 'crypto'>, settings: Pick<Calls['settings'], 'current'>, now: () => number) {
+  const lines: Readonly<Record<CallProvider, CallLine>> = { vonage: createCallLine(crypto), telnyx: createTelnyxLine(crypto) };
+  return async (scope: TenantScope, { bytes, headers }: Incoming): Promise<{ readonly number: string; readonly line: CallLine }> => {
+    const set = await settings.current(scope);
+    if (!set) throw new PlatformError(ErrorCodes.TENANT_MISSING, 'telephone: the channel is off');
+    const line = lines[providerOf(set)];
+    const key = set.provider === 'telnyx' ? set.publicKey : (await secrets.resolve(scope, set.signatureSecretRef as Parameters<Secrets['resolve']>[1])).reveal();
+    line.check({ key, bytes, headers, now: now() });
+    return { number: set.number, line };
+  };
+}
+
 export function createCalls(deps: CallsDeps): Calls {
   const { kv, keys, secrets, identity, packs, trust, requiredConsent, runtime, clock, crypto, log, production } = deps;
   const { erasures, consent } = trust;
   const now = (): number => clock.now();
   const note = noting(deps);
-  const line: CallLine = createCallLine(crypto);
   const settings = createCallSettings({ kv, ledger: deps.ledger, secrets, clock });
   const records = createRecords({ kv, keys, crypto, now });
   const codes = createCodes({ kv, keys, crypto, records, erasures, consent, requiredConsent, now, onOver: note.codesOver });
@@ -129,37 +154,31 @@ export function createCalls(deps: CallsDeps): Calls {
     records, codes, talk, erasures, settings, time: createCallTime(deps), usedUp: deps.usedUp, mayCallModel: deps.mayCallModel, onSignedIn: note.signedIn, kv, crypto, now, log, wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     onLimit: (scope, what) => void note.limit(scope, what).catch((error: unknown) => log('error', 'call.limit.not_recorded', errorFields(error))),
   });
-  /** Nothing of a request is looked at before the provider is known to have sent it. */
-  const signed = async (scope: TenantScope, { bytes, authorization }: Incoming): Promise<{ readonly number: string }> => {
-    const set = await settings.current(scope);
-    if (!set) throw new PlatformError(ErrorCodes.TENANT_MISSING, 'telephone: the channel is off');
-    const secret = (await secrets.resolve(scope, set.signatureSecretRef as Parameters<Secrets['resolve']>[1])).reveal();
-    line.check({ secret, bytes, authorization, now: now() });
-    return set;
-  };
-  const written = (script: Script | undefined, call: string, host: string): JsonValue | undefined => script && line.write(script, { call, stepUrl: (step) => `${originOf(host, production)}${STEP_PATH}?n=${step}`, cut: (locale) => callWords('cut', locale) });
+  const signed = signing({ secrets, crypto }, settings, now);
+  const written = (line: CallLine, script: Script | undefined, call: string, host: string): CallReply | undefined => replied(line, script && line.write(script, { call, stepUrl: (step) => `${originOf(host, production)}${STEP_PATH}?n=${step}`, cut: (locale) => callWords('cut', locale) }));
 
   return Object.freeze({
-    settings, passes: CALLS_PASSES, answerPath: ANSWER_PATH, eventPath: EVENT_PATH,
+    settings, passes: CALLS_PASSES, passesBy: CALLS_PASSES_BY, passesFor, answerPath: ANSWER_PATH, eventPath: EVENT_PATH,
     async answer(scope: TenantScope, request: Incoming) {
-      const { number } = await signed(scope, request);
+      const { number, line } = await signed(scope, request);
       const found = line.readCall(request.bytes);
       if (!found) throw unreadable();
       if (found.to !== number) throw refused('number_of_another');
-      return written(await steps.begin(scope, found.call), found.call, request.host);
+      return written(line, await steps.begin(scope, found.call), found.call, request.host);
     },
     async step(scope: TenantScope, request: Incoming, given: string | null) {
-      await signed(scope, request);
+      const { line } = await signed(scope, request);
       if (!/^[1-9]\d{0,5}$/.test(given ?? '')) throw unreadable();
       const step = Number(given);
       const found = line.readStep(request.bytes);
       if (!found) throw unreadable();
-      return written(await steps.step(scope, found.call, step, found.caught), found.call, request.host);
+      return written(line, await steps.step(scope, found.call, step, found.caught), found.call, request.host);
     },
     async event(scope: TenantScope, request: Incoming) {
-      await signed(scope, request);
+      const { line } = await signed(scope, request);
       const found = line.readEvent(request.bytes);
       if (found?.over) await steps.over(scope, found.call);
+      return replied(line);
     },
     async offer(scope: TenantScope, who: Principal) {
       if (!(await settings.current(scope))) throw new PlatformError(ErrorCodes.NOT_FOUND, 'telephone: nobody can call here');

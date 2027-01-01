@@ -4,12 +4,14 @@ import { test } from 'node:test';
 import type { JsonObject } from '@ameen/kernel';
 import { QUEUES } from './admin-helpers.js';
 import type { SimulatedCall } from '../lib/call-simulator.mjs';
-import { SHOP, callWorld, said } from './call-kit.js';
+import { SHOP, callWorld, eachLine, said } from './call-kit.js';
 import { key } from './server-helpers.js';
+
+const lineTest = eachLine((name, run) => void test(name, run));
 
 const turns = async (world: Awaited<ReturnType<typeof callWorld>>): Promise<number> => (await world.ledger(SHOP, 'runtime.turn.completed')).length;
 
-test('nobody is listened to before they pressed the key of the notice; each language has its own words and its own key, and without a key the call ends', async (t) => {
+lineTest('nobody is listened to before they pressed the key of the notice; each language has its own words and its own key, and without a key the call ends', async (t, callWorld) => {
   const world = await callWorld(t);
   const { simulator, ledger, stored } = world;
   const call = simulator.call();
@@ -33,9 +35,9 @@ test('nobody is listened to before they pressed the key of the notice; each lang
   const wild = simulator.call();
   await wild.dial();
   const { eventUrl: [next] } = wild.waits;
-  const forced = await simulator.bring({ path: simulator.pathOf(next), body: JSON.stringify({ conversation_uuid: wild.id, speech: { results: [{ text: 'my secret bicycle', confidence: '0.99' }] } }) });
+  const forced = await simulator.bring({ path: simulator.pathOf(next), body: simulator.bodyOf(wild, { text: 'my secret bicycle', confidence: 0.99 }) });
   assert.equal(forced.status, 200);
-  assert.deepEqual(JSON.parse(forced.text).filter(({ action }: any) => action === 'input').map(({ type }: any) => type), [['dtmf']]);
+  assert.deepEqual((simulator.form.read(forced) as any[]).filter(({ action }: any) => action === 'input').map(({ type }: any) => type), [['dtmf']]);
   assert.ok(!stored().includes('bicycle'));
   assert.deepEqual([await turns(world), await ledger(SHOP, 'call.notice.accepted')], [0, []]);
 
@@ -43,12 +45,12 @@ test('nobody is listened to before they pressed the key of the notice; each lang
   await second.dial();
   onlyKeys(second);
   assert.match(said(await second.press('2')), /شكراً لك/);
-  assert.equal(second.waits.speech.saveAudio, false);
+  if (world.form === 'vonage') assert.equal(second.waits.speech.saveAudio, false);
   assert.match(said(await second.say('ما هي ساعات العمل')), /[\u0600-\u06ff]{3}/);
   assert.deepEqual((await ledger(SHOP, 'call.notice.accepted')).map(({ data }) => data), [{ version: '1', locale: 'ar' }]);
 });
 
-test('an answer has the figures and the words of the turn, may be interrupted, and points nobody to a screen they do not have', async (t) => {
+lineTest('an answer has the figures and the words of the turn, may be interrupted, and points nobody to a screen they do not have', async (t, callWorld) => {
   const world = await callWorld(t);
   const call = await world.open();
   const answer = await call.say('what are your opening hours');
@@ -59,7 +61,7 @@ test('an answer has the figures and the words of the turn, may be interrupted, a
   assert.equal(await turns(world), 1, 'without another turn');
 });
 
-test('what needs a sign-in is refused and says how; how to sign in leaves time to do it', async (t) => {
+lineTest('what needs a sign-in is refused and says how; how to sign in leaves time to do it', async (t, callWorld) => {
   const world = await callWorld(t);
   const call = await world.open();
   assert.match(said(await call.say('where is my order DS-20417')), /needs you to sign in\. To hear how, press 9/);
@@ -81,7 +83,7 @@ const cancel = async (call: SimulatedCall): Promise<void> => {
   assert.match(said(question), /D S, 2 0 4 1 7[\s\S]*press 1 for yes, or 2 for no/);
 };
 
-test('a hum, a yes heard badly and a yes without a certainty do nothing: the question is asked again', async (t) => {
+lineTest('a hum, a yes heard badly and a yes without a certainty do nothing: the question is asked again', async (t, callWorld) => {
   const world = await callWorld(t);
   const call = await world.signedIn('cust-1');
   for (const [words, certainty] of [['hmm', 0.95], ['yes', 0.3], ['yes', null]] as const) {
@@ -92,38 +94,46 @@ test('a hum, a yes heard badly and a yes without a certainty do nothing: the que
   assert.equal(await executed(world), 0);
 });
 
-test('a question is played to its end and answered by a key or by a plain yes, and the keys mean that only while something is asked', async (t) => {
+lineTest('a question is played to its end and answered by a key or by a plain yes, and the keys mean that only while something is asked', async (t, callWorld) => {
   const world = await callWorld(t);
   const call = await world.signedIn('cust-1');
   await cancel(call);
   assert.match(said(await call.press('1')), /cancelled/);
   await cancel(call);
-  assert.match(said(await call.say('yes, confirm')), /cancelled/);
+  const spoken = said(await call.say('yes, confirm'));
+  // Where the certainty is only a mean nobody knows how surely a yes was heard: the key it is, then.
+  if (world.form === 'telnyx') assert.match(spoken, /did not hear a clear answer, and nothing was done[\s\S]*press 1 for yes/);
+  assert.match(world.form === 'telnyx' ? said(await call.press('1')) : spoken, /cancelled/);
   assert.equal(await executed(world), 2);
   await call.press('1');
   assert.equal(await executed(world), 2);
 });
 
-test('an open question is asked again after silence, a loss or a wrong key, and what waited is said not to be done when the call ends', async (t) => {
+lineTest('an open question is asked again after silence, a loss or a wrong key, and what waited is said not to be done when the call ends', async (t, callWorld) => {
   const world = await callWorld(t);
   const call = await world.signedIn('cust-1');
   const question = said(await call.say('cancel order DS-20417'));
   assert.equal(said(await call.silence()), `I did not hear anything.\n${question}`);
-  assert.match(said(await call.lose()), /did not reach me, and nothing was done with it/);
-  assert.ok(said(await call.silence()).endsWith(question));
-  assert.ok(said(await call.silence()).startsWith('Are you still there?'));
+  // What got lost at Telnyx looks like silence to us: it only goes on in the script.
+  const isTold = world.form === 'vonage';
+  if (isTold) assert.match(said(await call.lose()), /did not reach me, and nothing was done with it/);
+  else assert.equal(said(await call.press('#')), `Are you still there?\n${question}`);
+  if (isTold) {
+    assert.ok(said(await call.silence()).endsWith(question));
+    assert.ok(said(await call.silence()).startsWith('Are you still there?'));
+  }
   assert.match(said(await call.silence()), /What waited for your answer was not carried out\. Goodbye/);
   assert.equal(call.ended, true);
   assert.equal(await executed(world), 0);
   const other = await world.signedIn('cust-1');
   await other.say('cancel order DS-20417');
-  assert.match(said(await other.press('#')), /did not reach me[\s\S]*press 1 for yes/);
+  assert.match(said(await other.press('#')), isTold ? /did not reach me[\s\S]*press 1 for yes/ : /did not hear anything[\s\S]*press 1 for yes/);
   // Without a question a long answer is not said again: that is what the star is for.
   await other.press('2');
   assert.equal(said(await other.silence()), 'I did not hear anything.');
 });
 
-test('keys are what they are: digits after a question for a value are the value, and are not read back as something heard', async (t) => {
+lineTest('keys are what they are: digits after a question for a value are the value, and are not read back as something heard', async (t, callWorld) => {
   const world = await callWorld(t);
   const call = await world.signedIn('cust-1');
   const { said: before } = call;
@@ -134,7 +144,7 @@ test('keys are what they are: digits after a question for a value are the value,
   assert.equal((await world.ledger(SHOP, 'call.customer.signed_in')).length, 1);
 });
 
-test('nobody is put through: the request is opened, that is said honestly, and what a member of staff writes is read out in their name, once', async (t) => {
+lineTest('nobody is put through: the request is opened, that is said honestly, and what a member of staff writes is read out in their name, once', async (t, callWorld) => {
   const world = await callWorld(t);
   await world.twoPeople(SHOP, 'demo-admin', 'demo-privacy', '/handoff/changes', { settings: QUEUES as unknown as JsonObject, version: 0 });
   const desk = (path: string, body?: JsonObject): Promise<any> => world.ok(SHOP, 'demo-desk', path, body === undefined ? {} : { body });
@@ -167,7 +177,7 @@ test('nobody is put through: the request is opened, that is said honestly, and w
   assert.match(said(await call.say('hello')), /How can I help/);
 });
 
-test('somebody who has not signed in and asks for a person hears that it reaches them in this call only', async (t) => {
+lineTest('somebody who has not signed in and asks for a person hears that it reaches them in this call only', async (t, callWorld) => {
   const world = await callWorld(t);
   await world.twoPeople(SHOP, 'demo-admin', 'demo-privacy', '/handoff/changes', { settings: QUEUES as unknown as JsonObject, version: 0 });
   const call = await world.open();

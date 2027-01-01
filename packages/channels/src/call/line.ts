@@ -5,7 +5,7 @@
  * voice/voice-api/guides/asr and text-to-speech. When one of them changes, it is changed here.
  */
 import { ErrorCodes, PlatformError, cryptoRegistry, type CryptoRegistry, type JsonObject, type JsonValue } from '@ameen/kernel';
-import type { CallLine, Caught, ScriptItem, Signed } from './script.js';
+import type { CallHeaders, CallLine, Caught, ScriptItem, Signed } from './script.js';
 
 export const CALL_LIMITS = Object.freeze({
   /** Ours: no request of the provider is near it. */
@@ -25,7 +25,7 @@ export const CALL_LIMITS = Object.freeze({
 });
 const ISSUER = 'Vonage';
 const CALL_ID = /^[A-Za-z0-9-]{8,100}$/;
-const MOST_WORDS = 4000;
+export const MOST_WORDS = 4000;
 
 /** What the provider can hear, of the languages we have words in. A tenant's locale that names another region gets the first of its language. */
 const HEARS: Readonly<Record<string, readonly string[]>> = {
@@ -38,6 +38,14 @@ export function hearsAs(locale: string): string {
 }
 const speaksAs = (locale: string): string => (/^ar\b/i.test(locale) ? 'ar' : /^en\b/i.test(locale) ? (/^en-gb$/i.test(locale) ? 'en-GB' : 'en-US') : locale);
 
+/** A header that came once. One that came twice says nothing for certain. */
+export const oneHeader = (headers: CallHeaders, name: string): string => {
+  const value = headers[name];
+  return typeof value === 'string' ? value : '';
+};
+export const refuseUnsigned = (reason: string, cause?: unknown): never => {
+  throw new PlatformError(ErrorCodes.UNAUTHENTICATED, 'telephone: the request is not signed by the provider', { details: { reason }, ...(cause === undefined ? {} : { cause }) });
+};
 const objectOf = (value: unknown): Readonly<Record<string, unknown>> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 function parsed(bytes: Uint8Array): Readonly<Record<string, unknown>> {
   try {
@@ -51,11 +59,9 @@ const callOf = (body: Readonly<Record<string, unknown>>): string | undefined => 
   return typeof id === 'string' && CALL_ID.test(id) ? id : undefined;
 };
 
-function checkSigned(crypto: Pick<CryptoRegistry, 'importSecretKey' | 'verifyMac' | 'hash' | 'constantTimeEqual'>, { secret, bytes, authorization, now }: Signed): void {
-  const refuse = (reason: string, cause?: unknown): never => {
-    throw new PlatformError(ErrorCodes.UNAUTHENTICATED, 'telephone: the request is not signed by the provider', { details: { reason }, ...(cause === undefined ? {} : { cause }) });
-  };
-  const found = /^Bearer ([A-Za-z0-9_-]{1,2000})\.([A-Za-z0-9_-]{1,4000})\.([A-Za-z0-9_-]{43})$/i.exec(authorization ?? '');
+function checkSigned(crypto: Pick<CryptoRegistry, 'importSecretKey' | 'verifyMac' | 'hash' | 'constantTimeEqual'>, { key: secret, bytes, headers, now }: Signed): void {
+  const refuse = refuseUnsigned;
+  const found = /^Bearer ([A-Za-z0-9_-]{1,2000})\.([A-Za-z0-9_-]{1,4000})\.([A-Za-z0-9_-]{43})$/i.exec(oneHeader(headers, 'authorization'));
   if (!found || secret === '') return refuse('no_signature');
   const [, head = '', body = '', tag = ''] = found;
   // Only this one way of signing: what the token itself names is compared, and never followed.
@@ -90,13 +96,14 @@ function caughtOf(body: Readonly<Record<string, unknown>>): Caught {
 }
 
 /** Signs that a voice would take for instructions are left out. Nothing else is: whoever wrote the script divided it. */
-function sayable(text: string): string {
+export function sayable(text: string): string {
   if (text.length > CALL_LIMITS.sayLetters) throw new PlatformError(ErrorCodes.INTERNAL, `telephone: ${text.length} characters to say at once, and the line takes ${CALL_LIMITS.sayLetters}`);
   return text.replace(/[<>]/g, ' ');
 }
 
 export function createCallLine(crypto: Pick<CryptoRegistry, 'importSecretKey' | 'verifyMac' | 'hash' | 'constantTimeEqual'> = cryptoRegistry): CallLine {
   return Object.freeze({
+    form: 'application/json',
     check: (signed) => checkSigned(crypto, signed),
     readCall(bytes) {
       const body = parsed(bytes);

@@ -1,6 +1,6 @@
 # 0126 — The telephone: calls that come in, as steps of the same turns
 
-Date: 2026-12-31. Work package: WP18, part B, second piece. It goes on from [0125](0125-voice.md), whose rules for what was heard, for a yes and for the spoken words hold here unchanged. Written before the code; what the build changes is changed here. The guide: [Telephone](../guides/telephone.md).
+Date: 2026-12-31. Work package: WP18, part B, second piece. It goes on from [0125](0125-voice.md), whose rules for what was heard, for a yes and for the spoken words hold here unchanged. Written before the code; what the build changes is changed here. The guide: [Telephone](../guides/telephone.md). Since 2027-01-01 a line may be Telnyx's too: [0130](0130-a-second-provider-of-lines.md).
 
 **In one sentence.** The provider of the telephone line asks the platform after each thing the caller says or presses what to say next, each such request is signed and numbered, and what is said is the answer of one governed turn.
 

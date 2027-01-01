@@ -59,15 +59,19 @@ function callRoutes({ calls, policy: { approvals } }: ControlPlaneDeps): readonl
   return routes('tenant', 'channels', [
     {
       method: 'GET', path: '/calls', permission: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], writes: false, input: NONE,
-      summary: 'Whether customers can call, at which number and for how long a day, where the secret of the line lies, and what passes through its provider.',
-      run: async ({ scope }) => ({ ...(await calls.settings.view(scope)), answerPath: calls.answerPath, eventPath: calls.eventPath, passes: calls.passes }),
+      summary: 'Whether customers can call, at which number, through which provider and for how long a day, how its requests are known, and what passes through it. Of every provider there is, the words that would be approved.',
+      async run({ scope }) {
+        const view = await calls.settings.view(scope);
+        const { settings } = view as { readonly settings: { readonly provider?: string } | null };
+        return { ...view, provider: settings && (settings.provider ?? 'vonage'), answerPath: calls.answerPath, eventPath: calls.eventPath, passes: calls.passesFor?.(settings) ?? calls.passes, passesBy: { ...calls.passesBy } };
+      },
     },
     {
-      method: 'POST', path: '/calls/changes', permission: ['tenant.manage'], writes: true, input: { number: 'text', signatureSecretRef: 'text', minutesPerDay: 'integer', version: 'integer', reason: 'reason' },
-      summary: 'Asks for calls to be answered, with a reference to the secret. The change says what passes through the provider of the line, and whoever is responsible for privacy decides.',
+      method: 'POST', path: '/calls/changes', permission: ['tenant.manage'], writes: true, input: { provider: 'text?', number: 'text', signatureSecretRef: 'text?', publicKey: 'text?', minutesPerDay: 'integer', version: 'integer', reason: 'reason' },
+      summary: 'Asks for calls to be answered: for Vonage, which it is when no provider is named, with a reference to the secret; for Telnyx with the public key. The change says what passes through the provider of the line, and whoever is responsible for privacy decides.',
       async run({ scope, input, by }) {
-        const settings = calls.settings.check(scope, { number: input.text('number'), signatureSecretRef: input.text('signatureSecretRef'), minutesPerDay: input.integer('minutesPerDay') }) as JsonObject;
-        return { change: await approvals.submit(scope, { kind: CALLS_KIND, payload: { settings, replaces: input.integer('version'), passes: { ...calls.passes } }, reason: input.text('reason'), maker: by }) };
+        const settings = calls.settings.check(scope, { number: input.text('number'), minutesPerDay: input.integer('minutesPerDay'), ...Object.fromEntries(['provider', 'signatureSecretRef', 'publicKey'].filter((name) => input.has(name)).map((name) => [name, input.text(name)])) }) as JsonObject;
+        return { change: await approvals.submit(scope, { kind: CALLS_KIND, payload: { settings, replaces: input.integer('version'), passes: { ...(calls.passesFor?.(settings) ?? calls.passes) } }, reason: input.text('reason'), maker: by }) };
       },
     },
     {

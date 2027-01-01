@@ -1079,10 +1079,14 @@
       "post": {
         "operationId": "callAnswer",
         "summary": "Take a call that comes in",
-        "description": "For the provider of the telephone line alone: the body is signed with its secret at this tenant, and is not read without that. The answer says whom the caller talks to and asks for a key as agreement.",
+        "description": "For the provider of the telephone line alone: the body is signed by it, in the way of the provider this tenant has set, and is not read without that. The answer says whom the caller talks to and asks for a key as agreement.",
         "security": [
           {
             "callSignature": []
+          },
+          {
+            "callSignatureTelnyx": [],
+            "callTimeTelnyx": []
           }
         ],
         "requestBody": {
@@ -1092,6 +1096,12 @@
               "schema": {
                 "type": "object",
                 "description": "As the provider documents it, up to 64 KB."
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "description": "Of a line of Telnyx, as it documents TeXML, up to 64 KB."
               }
             }
           }
@@ -1106,6 +1116,12 @@
                   "items": {
                     "type": "object"
                   }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "type": "string",
+                  "description": "Of a line of Telnyx: a TeXML document."
                 }
               }
             }
@@ -1157,6 +1173,10 @@
         "security": [
           {
             "callSignature": []
+          },
+          {
+            "callSignatureTelnyx": [],
+            "callTimeTelnyx": []
           }
         ],
         "parameters": [
@@ -1179,6 +1199,12 @@
                 "type": "object",
                 "description": "As the provider documents it, up to 64 KB."
               }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "description": "Of a line of Telnyx, as it documents TeXML, up to 64 KB."
+              }
             }
           }
         },
@@ -1192,6 +1218,12 @@
                   "items": {
                     "type": "object"
                   }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "type": "string",
+                  "description": "Of a line of Telnyx: a TeXML document."
                 }
               }
             }
@@ -1243,6 +1275,10 @@
         "security": [
           {
             "callSignature": []
+          },
+          {
+            "callSignatureTelnyx": [],
+            "callTimeTelnyx": []
           }
         ],
         "requestBody": {
@@ -1253,10 +1289,27 @@
                 "type": "object",
                 "description": "As the provider documents it, up to 64 KB."
               }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "description": "Of a line of Telnyx, as it documents TeXML, up to 64 KB."
+              }
             }
           }
         },
         "responses": {
+          "200": {
+            "description": "There is no answer, and Telnyx is told so with an empty document.",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string",
+                  "description": "Of a line of Telnyx: a TeXML document."
+                }
+              }
+            }
+          },
           "204": {
             "description": "There is no answer."
           },
@@ -1923,6 +1976,18 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "A token of the provider (HS256) with the SHA-256 digest of the body, its time and its issuer."
+      },
+      "callSignatureTelnyx": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "telnyx-signature-ed25519",
+        "description": "The Ed25519 signature of the account at Telnyx, in Base64, over the time, a bar and the very bytes of the body."
+      },
+      "callTimeTelnyx": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "telnyx-timestamp",
+        "description": "The time that is signed, in seconds. It may be five minutes off."
       }
     },
     "responses": {

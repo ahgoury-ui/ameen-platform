@@ -2535,6 +2535,64 @@
       "limits": "Only the body is signed: the number of the step stands in the address, and TLS alone keeps a request from being read on its way. The provider hears the whole call and is held to its agreement with the tenant. Never tried on a real line."
     },
     {
+      "id": "edge-calls-telnyx",
+      "title": "A line of Telnyx is held to the same as the first one: its Ed25519 signature over the time and the very bytes is demanded for every request, also where its documentation does not say that there is one; no spoken yes counts, because its certainty is a mean; and no text becomes an instruction to it",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "tampering",
+        "information_disclosure",
+        "denial_of_service"
+      ],
+      "owasp": [
+        "LLM02:2026",
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/channels/tests/call-telnyx.test.ts",
+          "name": "Telnyx: a request is believed when its account signed the time and these very bytes, just now, and by nothing less"
+        },
+        {
+          "file": "packages/channels/tests/call-telnyx.test.ts",
+          "name": "Telnyx: of a call its id and the number that was called are taken, and never who calls; a field that is there twice is not there"
+        },
+        {
+          "file": "packages/channels/tests/call-telnyx.test.ts",
+          "name": "Telnyx: the certainty is a mean over all words, so a high one says nothing and is left out, and a low one says that something was heard badly"
+        },
+        {
+          "file": "packages/channels/tests/call-telnyx.test.ts",
+          "name": "Telnyx: a question is said before anybody listens, what may be interrupted while they do, and behind it stands the way to ask again"
+        },
+        {
+          "file": "packages/channels/tests/call-telnyx.test.ts",
+          "name": "Telnyx: no text becomes an instruction, whoever wrote it: no tag, no sign that XML has no place for, and nothing the provider fills in"
+        },
+        {
+          "file": "tools/tests/call-requests.test.ts",
+          "name": "without the signature of its very bytes nothing is looked at, kept or answered, and it is on record; an address that goes on is refused without a record (Telnyx)"
+        },
+        {
+          "file": "tools/tests/call-requests.test.ts",
+          "name": "the number of the caller, what they said and the secrets stand in no log, no record in clear, no key and no number that is counted (Telnyx)"
+        },
+        {
+          "file": "tools/tests/call-talk.test.ts",
+          "name": "a question is played to its end and answered by a key or by a plain yes, and the keys mean that only while something is asked (Telnyx)"
+        },
+        {
+          "file": "tools/tests/call-steps.test.ts",
+          "name": "a request that comes twice, also at the same moment, gets the same script and is done once; one from earlier gets nothing done (Telnyx)"
+        },
+        {
+          "file": "tools/tests/call-admin.test.ts",
+          "name": "the provider is part of what two people decide, each on the words of that one; what was set before there were two is Vonage's and goes on; with another provider the first is believed no longer"
+        }
+      ],
+      "limits": "The documentation does not say of the first request of a call and of the one after a Redirect that they are signed; without a signature they are refused and no call comes about. Only the body is signed, and not the address. Telnyx and Google hear the call. Never tried on a real line."
+    },
+    {
       "id": "edge-call-sign-in",
       "title": "The number of a caller is worth nothing. A caller is a customer only by eight digits the site shows to whoever signed in there: once, for five minutes, in one call, with few tries, never as a fresh proof, and no longer than the sign-in of the site",
       "layer": "edge",

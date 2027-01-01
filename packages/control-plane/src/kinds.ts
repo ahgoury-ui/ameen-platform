@@ -145,9 +145,9 @@ function handoffKind({ runtime: { handoff } }: ControlPlaneDeps): ChangeKind {
 function channelKind(kind: string, feature: Feature, channel: ChannelPort, metering: ControlPlaneDeps['metering']): ChangeKind {
   const read = (scope: TenantScope, payload: JsonObject) => {
     only(payload, 'settings', 'replaces', 'passes');
-    const { replaces, passes } = payload;
-    if (!Number.isSafeInteger(replaces) || canonicalJson(passes as JsonValue) !== canonicalJson({ ...channel.passes })) throw invalid('this is not a change of this kind');
-    return { settings: channel.settings.check(scope, payload['settings']), replaces: replaces as number };
+    const { settings: wanted, replaces, passes } = payload;
+    if (!Number.isSafeInteger(replaces) || canonicalJson(passes as JsonValue) !== canonicalJson({ ...(channel.passesFor?.(wanted) ?? channel.passes) })) throw invalid('this is not a change of this kind');
+    return { settings: channel.settings.check(scope, wanted), replaces: replaces as number };
   };
   /** Only for switching it on: one that is on may be set anew, also when the plan of the tenant has it no longer. */
   const allowed = async (scope: TenantScope): Promise<void> => ((await channel.settings.view(scope)).on ? undefined : metering.mayHave(scope, feature));

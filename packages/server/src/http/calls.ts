@@ -5,13 +5,13 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CALL_LIMITS } from '@ameen/channels';
-import { ErrorCodes, isPlatformError, withTenant, type Clock, type JsonValue } from '@ameen/kernel';
-import { ANSWER_PATH, EVENT_PATH, STEP_PATH, type Calls, type Incoming } from '../calls/index.js';
+import { ErrorCodes, isPlatformError, withTenant, type Clock } from '@ameen/kernel';
+import { ANSWER_PATH, EVENT_PATH, STEP_PATH, type CallReply, type Calls, type Incoming } from '../calls/index.js';
 import type { Refusals } from '../refusals.js';
 import { readBytes } from './body.js';
 import type { Entrance, HostArrival } from './enter.js';
 import { AddressGate } from './limits.js';
-import { HttpError, SAFE_HEADERS, sendJson } from './reply.js';
+import { HttpError, SAFE_HEADERS } from './reply.js';
 
 /** `openapi.json` describes exactly these beside those of the web channel. */
 export const CALL_ENDPOINTS = Object.freeze([`POST ${ANSWER_PATH}`, `POST ${STEP_PATH}`, `POST ${EVENT_PATH}`] as const);
@@ -34,13 +34,17 @@ function nothing(response: ServerResponse): void {
   response.writeHead(204, SAFE_HEADERS);
   response.end();
 }
+function said(response: ServerResponse, { type, text }: CallReply): void {
+  if (response.headersSent || response.destroyed) return;
+  response.writeHead(200, { ...SAFE_HEADERS, 'content-type': `${type}; charset=utf-8`, 'content-length': String(Buffer.byteLength(text)) });
+  response.end(text);
+}
 export function createCallsHttp({ entrance, calls, refusals, clock, bodyMs }: CallsHttpOptions): CallsHttp {
   const failures = new AddressGate({ now: () => clock.now(), perMinute: FAILURES_PER_MINUTE });
-  const answered = async ({ scope }: HostArrival, url: URL, incoming: Incoming): Promise<JsonValue | undefined> => {
+  const answered = async ({ scope }: HostArrival, url: URL, incoming: Incoming): Promise<CallReply | undefined> => {
     if (url.pathname === ANSWER_PATH) return calls.answer(scope, incoming);
     if (url.pathname === STEP_PATH) return calls.step(scope, incoming, url.searchParams.get('n'));
-    await calls.event(scope, incoming);
-    return undefined;
+    return calls.event(scope, incoming);
   };
   async function take(arrival: HostArrival, request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
     const { scope, address, host } = arrival;
@@ -61,9 +65,9 @@ export function createCallsHttp({ entrance, calls, refusals, clock, bodyMs }: Ca
       throw error;
     }
     try {
-      const script = await answered(arrival, url, { host, bytes, authorization: request.headers.authorization });
+      const script = await answered(arrival, url, { host, bytes, headers: request.headers });
       if (script === undefined) nothing(response);
-      else sendJson(response, 200, script);
+      else said(response, script);
     } catch (error) {
       const isUnsigned = isPlatformError(error) && error.code === ErrorCodes.UNAUTHENTICATED;
       if (isUnsigned) failures.hit(name);

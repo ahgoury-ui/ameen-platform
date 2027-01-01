@@ -73,10 +73,12 @@ They cannot connect a system, take a host or an issuer, turn on WhatsApp, calls 
 | "Every place is taken" | `atOnce` or `perDay` is reached. End some, or set more |
 | The link says it can no longer be used | it is older than 30 minutes, was used in another browser, or its trial has ended |
 | Trials do not end | no server with the role of a worker runs, or the time that months are closed by stands still ([Usage and plans](usage-and-plans.md)) |
+| A trial is not served any more and still on the list as open | its days are over. A second look an hour later has to find the same before it is erased |
 | One trial stays "being erased" | another quarter of an hour has to pass, or the log names what stops the erasure. It is tried again in each round |
 
 ## Known limits
 
+- Ending by time takes an hour longer than the days, because two looks have to agree; the trial is out of reach meanwhile. Where only one server runs and its clock stays ahead by less than three days, trials end that much too early, and that cannot be undone: keep its clock right.
 - The adapter for letters over HTTPS was tried against a stand-in and never against a service. Letters that come back are not noticed.
 - Whoever reads somebody's mail can open their trial. That is all a proved address means, and no more than made-up data is behind it.
 - Somebody who knows an address can use up its links for a day by asking for them. They cannot write a word of their own to it.

@@ -36,6 +36,8 @@ export interface TrialRecord {
   /** When a server took it on to write that the end is near, and whether that letter is out. */
   readonly warning?: string;
   readonly warned?: true;
+  /** When a server first found its days over. A second look has to find the same before it ends by that. */
+  readonly over?: string;
   readonly ending?: { readonly why: Ending; readonly by: ActorRef; readonly said?: string };
 }
 export interface Held<T> {
@@ -148,16 +150,18 @@ function placesOf({ storage: { documents }, reservedScope, clock }: BookDeps) {
   };
   return {
     read: async (): Promise<Places> => (await read()).value,
-    /** Whether the trial has a place now. One that had it keeps it. */
+    /** Whether the trial has a place now. One that had it keeps it, with the time of now: whoever read the place before this does not free it any more. */
     async take(id: string, { atOnce, perDay }: { readonly atOnce: number; readonly perDay: number }): Promise<boolean> {
       let had = false;
       const taken = await write(({ names, day, made }) => {
         had = Object.hasOwn(names, id);
-        return had || Object.keys(names).length >= atOnce || made >= perDay ? undefined : { names: { ...names, [id]: isoTimestamp(clock) }, day, made: made + 1 };
+        if (had) return { names: { ...names, [id]: isoTimestamp(clock) }, day, made };
+        return Object.keys(names).length >= atOnce || made >= perDay ? undefined : { names: { ...names, [id]: isoTimestamp(clock) }, day, made: made + 1 };
       });
       return taken || had;
     },
-    free: async (id: string): Promise<void> => void (await write(({ names, ...rest }) => (Object.hasOwn(names, id) ? { ...rest, names: Object.fromEntries(Object.entries(names).filter(([name]) => name !== id)) } : undefined))),
+    /** `taken`: only as it was read then. */
+    free: async (id: string, taken?: string): Promise<void> => void (await write(({ names, ...rest }) => (Object.hasOwn(names, id) && (taken === undefined || names[id] === taken) ? { ...rest, names: Object.fromEntries(Object.entries(names).filter(([name]) => name !== id)) } : undefined))),
   };
 }
 
@@ -167,13 +171,13 @@ function addressesOf({ storage: { kv }, reservedScope, clock }: BookDeps) {
   const get = async (who: string): Promise<Held<{ readonly id: string; readonly at: string }> | undefined> => kv.get<{ id: string; at: string }>(home(), TRIAL_ADDRESSES, who);
   return {
     get,
-    /** The trial of this address: the one it has, or this one. */
+    /** The trial of this address: the one it has, or this one. Given again it is written anew: whoever read it before this does not remove it any more. */
     async give(who: string, id: string): Promise<string> {
       for (let tries = 0; tries < TRIES; tries += 1) {
         const held = await get(who);
-        if (held) return held.value.id;
+        if (held && held.value.id !== id) return held.value.id;
         try {
-          await kv.set(home(), TRIAL_ADDRESSES, who, { id, at: isoTimestamp(clock) }, { ifVersion: 0 });
+          await kv.set(home(), TRIAL_ADDRESSES, who, { id, at: isoTimestamp(clock) }, { ifVersion: held?.version ?? 0 });
           return id;
         } catch (error) {
           if (!isConflict(error)) throw error;
@@ -181,18 +185,19 @@ function addressesOf({ storage: { kv }, reservedScope, clock }: BookDeps) {
       }
       throw busy();
     },
-    async forget(who: string, id: string): Promise<void> {
+    /** `read`: only in the version that was read then. */
+    async forget(who: string, id: string, read?: number): Promise<void> {
       const held = await get(who);
-      if (held?.value.id === id) await kv.delete(home(), TRIAL_ADDRESSES, who, { ifVersion: held.version });
+      if (held?.value.id === id && (read === undefined || held.version === read)) await kv.delete(home(), TRIAL_ADDRESSES, who, { ifVersion: held.version });
     },
     /** Those that have been there since before a time. */
-    async olderThan(time: number): Promise<readonly { readonly who: string; readonly id: string }[]> {
-      const found: { readonly who: string; readonly id: string }[] = [];
+    async olderThan(time: number): Promise<readonly { readonly who: string; readonly id: string; readonly version: number }[]> {
+      const found: { readonly who: string; readonly id: string; readonly version: number }[] = [];
       for (let cursor: string | undefined; ;) {
         const page = await kv.list(home(), TRIAL_ADDRESSES, { limit: 100, ...(cursor === undefined ? {} : { cursor }) });
-        for (const { key, value } of page.items) {
+        for (const { key, value, version } of page.items) {
           const { id, at } = value as { id: string; at: string };
-          if (Date.parse(at) < time) found.push({ who: key, id });
+          if (Date.parse(at) < time) found.push({ who: key, id, version });
         }
         if (page.cursor === undefined) return found;
         cursor = page.cursor;

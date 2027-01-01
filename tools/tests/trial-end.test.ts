@@ -2,12 +2,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { platformScope, tenantScope } from '@ameen/kernel';
-import { PLATFORM } from './admin-helpers.js';
+import { PLATFORM, watched } from './admin-helpers.js';
 import { ADDRESS, DAY, HOUR, MINUTE, stoppingStore, trialWorld, type TrialWorld } from './trial-kit.js';
 import { addPlan, onPlatform, planWith } from './usage-kit.js';
 
 const statusOf = async (world: TrialWorld, id: string): Promise<string | undefined> => (await world.server.modules.store.platform.tenants.get(platformScope(), tenantScope(id).tenantId))?.tenant.status;
 const tend = (world: TrialWorld): Promise<void> => world.trials.tend(() => false);
+/** Its days are over by one look, and by a second one an hour later. */
+async function ends(world: TrialWorld): Promise<void> {
+  await tend(world);
+  await world.later(HOUR);
+  await tend(world);
+}
 const NOTHING = { records: 0, places: 0, addresses: 0, tenants: [] };
 const SYSTEM = { kind: 'system', id: 'one' } as const;
 const quiet = (world: TrialWorld): void => assert.deepEqual(world.log.filter(({ event }) => event === 'trials.trouble'), []);
@@ -29,6 +35,10 @@ test('a trial ends with its days: a letter before, then out of service, then eve
   assert.equal(last?.text.includes('code='), false, 'it opens nothing');
 
   await world.later(2 * DAY);
+  await tend(world);
+  await tend(world);
+  assert.equal(await statusOf(world, id), 'active', 'one look is not enough for what cannot be taken back');
+  await world.later(HOUR);
   await tend(world);
   assert.equal(await statusOf(world, id), 'suspended');
   assert.equal(/visitors\.example/.test(await world.kept()), false, 'the address went first');
@@ -60,8 +70,106 @@ test('one wrong clock erases nothing, and no trial is warned about or ended beca
   await tend(world);
   assert.equal(await statusOf(world, id), 'active');
   await world.later(MINUTE);
-  await tend(world);
+  await ends(world);
   assert.equal(await statusOf(world, id), 'suspended');
+});
+
+test('a clock that is believed and wrong ends no trial while another server finds its days not over, also not when it comes again', async (t) => {
+  const world = await trialWorld(t, { signUp: { days: 3 } });
+  const id = await world.trial();
+  await world.later(DAY);
+  await tend(world);
+  // Two and a half days ahead is less than what is doubted.
+  const ahead = 2.5 * DAY;
+  for (let round = 0; round < 3; round += 1) {
+    await world.later(ahead, true);
+    await tend(world);
+    await world.later(-ahead, true);
+    await tend(world);
+    await world.later(HOUR);
+  }
+  await world.later(ahead, true);
+  await tend(world);
+  assert.equal(await statusOf(world, id), 'active');
+  await world.later(-ahead, true);
+  await tend(world);
+  const { documents } = world.server.modules.store.storage;
+  assert.equal('over' in ((await documents.get(tenantScope(PLATFORM), 'control.trials', id))?.value as object), false, 'what the wrong one found is taken back');
+  // A look that was written by a clock ahead of this one counts from when this one finds the same.
+  await world.later(ahead, true);
+  await tend(world);
+  await world.later(-6 * HOUR, true);
+  await ends(world);
+  assert.equal(await statusOf(world, id), 'suspended');
+});
+
+test('a tenant whose own record does not say that it is a trial is not suspended or erased as one, whatever its id looks like', async (t) => {
+  const world = await trialWorld(t);
+  const id = await world.trial();
+  const { store } = world.server.modules;
+  const found = await store.platform.tenants.get(platformScope(), tenantScope(id).tenantId);
+  assert.ok(found);
+  const { trial: _trial, ...plain } = found.tenant;
+  const other = 'trial-abcdefghijklmnop';
+  await store.platform.tenants.put(platformScope(), { ...plain, id: tenantScope(other).tenantId, displayName: 'A customer' }, { ifVersion: 0 });
+  const rounds = async (): Promise<void> => {
+    for (let round = 0; round < 3; round += 1) {
+      await world.later(16 * MINUTE);
+      await tend(world);
+    }
+  };
+  await rounds();
+  assert.equal(await statusOf(world, other), 'active', 'there is no record of it');
+  // And where there is one that is wrong, the record goes and the tenant stays.
+  const at = new Date(world.now()).toISOString();
+  await store.storage.documents.put(tenantScope(PLATFORM), 'control.trials', other, { state: 'ending', pack: 'bank', locale: 'en', plan: { id: '', version: 0 }, madeAt: at, touchedAt: at, endsAt: at, after: 0 }, { ifVersion: 0 });
+  await rounds();
+  assert.deepEqual([await statusOf(world, other), (await world.left()).records], ['active', 1]);
+});
+
+test('a place or an address that somebody took anew between the look at it and its freeing stays theirs', async (t) => {
+  let meanwhile: (() => Promise<unknown>) | undefined;
+  const world = await trialWorld(t, { server: { wrapStore: (store) => watched(async (call, [, , name]) => {
+    const other = (call === 'documents.put' && name === 'places') || (call === 'kv.get' && name === 'somebody') ? meanwhile : undefined;
+    if (other) meanwhile = undefined;
+    await other?.();
+  })(store) } });
+  const { documents, kv } = world.server.modules.store.storage;
+  const [home, id, state] = [tenantScope(PLATFORM), 'trial-abcdefghijklmnop', 'control.trials.state'];
+  const write = (ago: number) => documents.put(home, state, 'places', { names: { [id]: new Date(world.now() - ago).toISOString() }, day: '', made: 0 });
+  await write(HOUR);
+  meanwhile = () => write(0);
+  await tend(world);
+  assert.equal(meanwhile, undefined, 'somebody came between');
+  assert.deepEqual(Object.keys((await documents.get(home, state, 'places'))?.value['names'] as object), [id]);
+  const point = (ago: number) => kv.set(home, 'control.trials.addresses', 'somebody', { id, at: new Date(world.now() - ago).toISOString() });
+  await point(HOUR);
+  meanwhile = () => point(0);
+  await tend(world);
+  assert.deepEqual([meanwhile, (await world.left()).addresses], [undefined, 1]);
+  await world.later(11 * MINUTE);
+  await tend(world);
+  const { places, addresses } = await world.left();
+  assert.deepEqual([places, addresses], [0, 0], 'and nobody went on with it');
+});
+
+test('what is cleaned up as left over is not taken from somebody who goes on with it in that moment', async (t) => {
+  const store = stoppingStore();
+  const world = await trialWorld(t, { server: { wrapStore: store.wrapStore }, signUp: { atOnce: 500, perDay: 500, mailsPerDay: 10_000 } });
+  let between = 0;
+  for (let stop = 1; stop < 8; stop += 1) for (let at = 0; ; at += 1) {
+    await world.signsUp(`one${stop}-${at}@visitors.example`);
+    const code = await world.code();
+    await store.during(stop, 'before', () => world.trials.open(code, 'browser-one'));
+    await world.later(11 * MINUTE);
+    let is = '';
+    const press = async (): Promise<void> => void ({ is } = await world.trials.open(code, 'browser-one'));
+    if (!(await store.meanwhile(at, press, () => tend(world)))) break;
+    between += 1;
+    const { records, places, addresses } = await world.left();
+    if (is === 'open') assert.deepEqual([places, addresses], [records, records], `stopped at ${stop}, gone on with at ${at}`);
+  }
+  assert.ok(between > 5, String(between));
 });
 
 test('with no days of warning there is no letter about the end, also not in the moment in which it ends', async (t) => {
@@ -130,7 +238,7 @@ test('a trial goes on to its end where the operator takes sign-up out of the set
   await tend(world);
   assert.equal(await statusOf(world, id), 'active');
   await world.later(14 * DAY + HOUR);
-  await tend(world);
+  await ends(world);
   await world.later(16 * MINUTE);
   await tend(world);
   assert.deepEqual(await world.left(), NOTHING);

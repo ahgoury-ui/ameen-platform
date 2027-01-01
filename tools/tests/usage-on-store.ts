@@ -33,9 +33,11 @@ export function usageOnStore(name: string, openSealed: OpenSealed, every = 1): v
     assert.equal((await at.invoices()).length, 1);
     at.keepsMonths = 12;
     at.time.now = Date.parse('2028-02-01T00:00:00.000Z') - HOUR;
+    await at.passed();
     await at.server().usage.invoices.sweep();
     assert.equal((await at.invoices()).length, 1);
     at.time.now += 2 * HOUR;
+    await at.passed();
     await Promise.all([at.server().usage.invoices.sweep(), at.server().usage.invoices.sweep()]);
     assert.deepEqual([(await at.invoices()).length, (await at.onPlatform('billing.invoice.removed')).length], [0, 1]);
   });

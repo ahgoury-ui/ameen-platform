@@ -23,7 +23,7 @@ function usedUp(measure = 'turns') {
 }
 
 test('whoever asks for a person is handed over, whatever else the message says, and nothing of the rest is done', async () => {
-  for (const [text, why] of [['I want to speak to a person', 'person'], ['where is order ab-1001 and I want to talk to a person', 'person'], ['cancel my order ab-1001, I want to speak to a person', 'person'], ['my order was taken away', 'urgent'], ['there is a fire, and when are you open', 'urgent'], ['سرقوا حقيبتي', 'urgent']] as const) {
+  for (const [text, why] of [['I want to speak to a person', 'person'], ['where is order ab-1001 and I want to talk to a person', 'person'], ['cancel my order ab-1001, I want to speak to a person', 'person'], ['my order was taken away', 'urgent'], ['there is a fire, and when are you open', 'urgent'], ['سرقوا حقيبتي', 'urgent'], ['ضاعت بطاقتي', 'urgent'], ['I lost my bag', 'urgent']] as const) {
     const { options } = usedUp();
     const h = await caseBench(options);
     const { response } = await h.tell(text);

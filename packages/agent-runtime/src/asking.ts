@@ -46,10 +46,10 @@ function wishes(said: string): boolean {
   return ![...said.slice(0, Math.max(0, end)).matchAll(ASKED_AFTER)].some(({ index }) => index >= wish.index + wish[0].length);
 }
 const REQUEST_AR = new RegExp(`${START}(?:الغ|الغي|الغوا|احجز|احجزوا|ارسل|ارسلوا|حول|اغلق|سكر|غير|ابعث|اوقف|وقف|بلغ|ساعد|ساعدني|ساعدوني|وصلني|اتصل|اتصلوا|كلمني|جدد|فعل|اطلب|ادفع|رجع|عدل|حذف|احذف)(?![\\p{L}])|(?<![\\p{L}])(?:اريد|نريد|ارغب|ابغي|ابغا|ابي|ابا|بدي|عايز|عاوز|حاب|اود|محتاج|احتاج|ممكن|اقدر)(?: ان| اني)? (?!اعرف|نعرف|معرفه|استفسر|الاستفسار|استفسار|اسال|معلومات|افهم)(?:الغاء|حجز|تحويل|ارسال|اغلاق|تغيير|طلب|\\p{L}{3,})`, 'u');
-/** Danger to people or to what is theirs, in words that are nobody's name for a thing of a trade. */
+/** Danger to people or to what is theirs, or its loss, in words that are nobody's name for a thing of a trade. */
 const PERIL = 'emergency|urgent|fire|smoke alarm|drown(?:ing|ed)?|hurt|injured|bleeding|unconscious|breathing|ambulance|police|weapon|gun|knife|attack(?:ed)?|threat(?:en(?:ed|ing)?)?|stolen|stole|theft|robbed|fraud|scam|scammed|hacked|unauthori[sz]ed|collapsed|died|dead|dying|'
   + 'النجده|الحقوني|حريق|حريقه|يغرق|غرق|اسعاف|شرطه|سلاح|مصاب|ينزف|يتنفس|طواري|سرق|سرقه|سرقت|سرقوا|مسروق(?:ه)?|انسرق|انسرقت|احتيال|نصب';
-const DANGER = word(`${PERIL}|urgently|عاجل|عاجله`);
+const DANGER = word(`${PERIL}|urgently|lost|عاجل|عاجله|ضاع|ضاعت|ضيعت|ضاعوا`);
 /** Danger, loss and complaint: never a matter for a document. */
 const ALARM = word(`${PERIL}|help|complain(?:t|ts|ing)?|unhappy|angry|furious|terrible|awful|disgusting|unacceptable|dirty|rude|wrong|twice|`
   + 'ساعدوني|ساعدني|شكوي|اشتكي|غاضب|زعلان|سيي|ضاع|ضاعت|مرتين|وسخ(?:ه)?');

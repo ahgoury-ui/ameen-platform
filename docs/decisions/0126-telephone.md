@@ -118,6 +118,8 @@ There is no transfer in this version: it would need numbers, hours, and an answe
 
 The turns are kept as those of the web are. An erasure ends the sign-in in a running call: the record goes, and the call ends with a sentence. Only the answer of the erasure itself does that. That others were quicker in the store is tried again.
 
+How long a caller was on the line is counted from here, and a plan can have a limit on it: [0127](0127-what-is-counted-and-what-it-may-cost.md#the-time-of-a-call). For that the record says how long the call has come to.
+
 ## The setting
 
 `server.calls.settings`: the number, where the provider's signing secret lies, the minutes of a day. A change `channel.calls.set`, asked for by `tenant.manage` and approved by `privacy.manage` on the words that say what passes through the provider; one person turns it off. The number is the tenant's own and no secret.

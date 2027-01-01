@@ -126,6 +126,8 @@ export const routingRule = object(
   { id, reason: sentence, all: patterns, agent: id },
   {
     none: patterns, subAgent: id, action: actionId, locked: boolean,
+    /** What it places cannot wait, such as a theft: it goes to people also when the plan of the tenant takes nothing new. Format 3. */
+    urgent: oneOf([true]),
     /** Asked only where the packs' own rules, or their rules and patterns, have found no action. What the wizard makes of the words of a tenant stands there. */
     after: oneOf(['rules', 'patterns']),
   },

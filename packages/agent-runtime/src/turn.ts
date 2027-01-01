@@ -4,6 +4,7 @@
  * taken up again, it takes the same way and every recorded step gives its recorded answer.
  */
 import { ErrorCodes, publicMessageFor, type ActionDef } from '@ameen/kernel';
+import { gateOf, passOn } from './allowance.js';
 import { basePart, cardFor, carryOutProposal, executeReads, executeWrite, partOf, prepare, withoutFilling, type Intent } from './act.js';
 import { intentsOf } from './decompose.js';
 import { continueFilling, routeOfAction, saidOf, type Said } from './dialogue.js';
@@ -204,6 +205,10 @@ async function asNewMessage(ctx: TurnContext, said: Said, text: string, parts: P
     const continued = continueFilling(ctx, said);
     if ('intent' in continued) return [...parts, ...(await goOn(ctx, continued.intent, continued.bad))];
   }
+  if (text.trim() !== '') {
+    const gate = await gateOf(ctx, text);
+    if (gate) return [...parts, 'away' in gate ? gate.away : await passOn(ctx, gate.passes, (intent) => carry(ctx, intent))];
+  }
   // A message of its own: nothing of an earlier message waits behind it.
   ctx.dialogue = { ...withoutFilling(ctx), queue: [] };
   if (text.trim() === '') return parts.length > 0 ? parts : [fixed(ctx, 'nothingOpen')];
@@ -258,6 +263,11 @@ async function taken(ctx: TurnContext, said: Said): Promise<Part[]> {
   if (verdict.as === 'answer' && verdict.accepted !== undefined) return settle(ctx, verdict.accepted);
   // Anything but a yes or a no while a write waits: the write is given up, and the message is taken as it is.
   const waits = ctx.dialogue.pending !== undefined || ctx.dialogue.proposal !== undefined;
+  // Before what waits is given up for it: a request that is turned away leaves the question open.
+  if (waits && text.trim() !== '' && !sayings.cancel(text)) {
+    const gate = await gateOf(ctx, text);
+    if (gate && 'away' in gate) return [gate.away];
+  }
   return asNewMessage(ctx, said, text, waits ? [await giveUp(ctx)] : [], verdict.as === 'answer');
 }
 

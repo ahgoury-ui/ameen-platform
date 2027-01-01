@@ -41,6 +41,7 @@ export interface ContextParts {
   readonly findings: Findings;
   /** The customer's name could not be had: no model is called. */
   readonly noModel: boolean;
+  readonly conversing: boolean;
   /** The last turn of the session that had ended the ordinary way when the message arrived. */
   readonly sawLast?: string;
 }
@@ -78,7 +79,7 @@ export function createContext(parts: ContextParts): TurnContext {
     options, sessionName: sessionName(options.crypto ?? cryptoRegistry, tenant.id, request.sessionId), limits: parts.limits, scope, tenant, request, turnId: parts.turnId, locale, journal, view: parts.view, ceiling, mode: parts.mode, startedAt: parts.startedAt,
     ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}), ...(parts.session ? { session: parts.session } : {}), ...(parts.runs ? { runs: parts.runs } : {}), ...(parts.cases ? { cases: parts.cases } : {}),
     modeNow: () => parts.switches.mode(scope).catch((): RuntimeMode => 'stopped'),
-    attemptAt, findings: parts.findings, ...(parts.stamp === undefined ? {} : { erasureStamp: parts.stamp }), noModel: parts.noModel, told: [],
+    attemptAt, findings: parts.findings, ...(parts.stamp === undefined ? {} : { erasureStamp: parts.stamp }), noModel: parts.noModel, conversing: parts.conversing, told: [],
     when: { now: parts.startedAt, ...(zoneOf(parts) === undefined ? {} : { zone: zoneOf(parts) as string }) },
     now: parts.now,
     dialogue: parts.dialogue,

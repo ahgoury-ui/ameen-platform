@@ -61,7 +61,7 @@ for (const language of LANGUAGES) {
     const texts = TEXTS[language];
     const where = OFF[language];
     const maker = await world().staff(where, 'demo-admin', language);
-    await goTo(maker, language, 's.calls');
+    await goTo(maker, language, 's.telephone');
     assert.equal((await maker.text('main')).includes(texts['a.callsOff']), false, 'what is off cannot be turned off');
     await maker.click({ role: 'button', name: texts['a.setCalls'], within: 'main' });
     for (const [label, value] of [['l.callNumber', '99955500102'], ['l.signatureSecretRef', `env:${where}_CALL_SIGNATURE`], ['l.reason', 'customers call']] as const) await maker.fill({ role: 'textbox', name: texts[label], within: 'dialog[open]' }, value);
@@ -72,14 +72,14 @@ for (const language of LANGUAGES) {
       await page.sees(world().modules.calls.passes[language] as string, 'dialog[open]');
       await assertSound(page, language, `call-decide-${language}`);
     } });
-    await goTo(maker, language, 's.calls');
+    await goTo(maker, language, 's.telephone');
     await maker.sees(`env:${where}_CALL_SIGNATURE`, 'main');
     await assertSound(maker, language, `call-on-${language}`);
     await maker.click({ role: 'button', name: texts['a.callsOff'], within: 'main' });
     await maker.fill({ role: 'textbox', name: texts['l.reason'], within: 'dialog[open]' }, 'over');
     await send(maker, language, 'u.done');
     await goTo(maker, language, 's.approvals');
-    await goTo(maker, language, 's.calls');
+    await goTo(maker, language, 's.telephone');
     assert.equal((await maker.text('main')).includes(texts['a.callsOff']), false);
   });
 }

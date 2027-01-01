@@ -3,12 +3,13 @@ import type { ActionGateway } from '@ameen/action-gateway';
 import type { AgentRuntime, RuntimeMode } from '@ameen/agent-runtime';
 import type { Examine, ModelLifecycle } from '@ameen/evals';
 import type { Identity } from '@ameen/identity';
-import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, LocalizedText, PlatformScope, Principal, StoragePort, Tenant, TenantScope, WriteCondition } from '@ameen/kernel';
+import type { ActorRef, AuditLedgerPort, BillingPort, Clock, CryptoRegistry, JsonObject, LocalizedText, PlatformScope, Principal, StoragePort, Tenant, TenantScope, WriteCondition } from '@ameen/kernel';
 import type { Knowledge } from '@ameen/knowledge';
 import type { ModelGateway } from '@ameen/model-gateway';
 import type { LoadedPack, Overlays, PackRegistry } from '@ameen/packs';
 import type { DecisionFacts, Policy } from '@ameen/policy';
 import type { StoreAdapter } from '@ameen/store';
+import type { Metering } from './metering/index.js';
 import type { Frameworks } from './evidence/frameworks.js';
 import type { SandboxPort } from './connect/sandbox.js';
 import type { LedgerSigner, Trust } from '@ameen/trust';
@@ -98,6 +99,14 @@ export interface ControlPlaneDeps {
   readonly whatsapp: WhatsAppPort;
   readonly voice: VoicePort;
   readonly calls: CallsPort;
+  /** What tenants use, and what their plans say about it. */
+  readonly metering: Metering;
+  /** Whatever sends invoices. */
+  readonly billing: BillingPort;
+  /** For so many months after its own an invoice is kept. Without it, for good. */
+  readonly invoicesKeptMonths?: number;
+  /** For the operator: the usage of a tenant could not be counted, or an invoice not handed over. */
+  readonly onUsageTrouble: (what: string, error: unknown) => void;
   readonly mode: PlatformSwitchPort;
   /** What the platform does beside what laws and standards ask for. Data, from the directory of the deployment. */
   readonly frameworks: Frameworks;

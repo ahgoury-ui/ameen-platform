@@ -1,0 +1,34 @@
+{
+  "id": "harbour",
+  "title": {
+    "en": "Harbour (example)",
+    "ar": "المرفأ (مثال)"
+  },
+  "edition": "cloud",
+  "currency": "XTS",
+  "fee": "100",
+  "features": [
+    "whatsapp"
+  ],
+  "warnAtPercent": 75,
+  "measures": {
+    "conversations": {
+      "included": 1000,
+      "above": {
+        "price": "0.25"
+      }
+    },
+    "actions": {
+      "included": 200,
+      "above": {
+        "price": "0.5"
+      }
+    },
+    "messages.whatsapp": {
+      "included": 2000,
+      "above": {
+        "price": "0.01"
+      }
+    }
+  }
+}

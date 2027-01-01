@@ -61,7 +61,7 @@ export const platformScreens: readonly Screen[] = [
       { kind: 'list', id: 'routes', title: 's.modelRoutes', read: get('/platform/models'), items: 'routes', columns: [col('l.route', 'route', 'code'), col('l.provider', 'provider', 'code'), col('l.model', 'model', 'code'), col('l.inService', 'inService', 'flag')] },
       {
         kind: 'list', id: 'life', title: 's.modelLife', hint: 'h.modelLife', read: get('/platform/models'),
-        columns: [col('l.route', 'route', 'code'), col('l.model', 'model', 'code'), col('l.status', 'stage', 'state'), col('l.since', 'since', 'time'), col('l.reason', 'reason'), col('l.next', 'next', 'state'), col('l.wanting', 'wanting', 'list'), col('l.samples', 'samples', 'code'), col('l.standsStill', 'standsStill', 'flag')],
+        columns: [col('l.route', 'route', 'code'), col('l.model', 'model', 'code'), col('l.status', 'stage', 'stage'), col('l.since', 'since', 'time'), col('l.reason', 'reason'), col('l.next', 'next', 'state'), col('l.wanting', 'wanting', 'list'), col('l.samples', 'samples', 'code'), col('l.standsStill', 'standsStill', 'flag')],
         actions: [{ id: 'register', method: 'POST', path: '/platform/models', title: 'a.registerModel', hint: 'h.registerModel', fields: [{ name: 'route', label: 'l.route', kind: 'text' }, { name: 'replaces', label: 'l.replaces', kind: 'text', optional: true }, REASON] }],
         rowActions: [
           { id: 'check', method: 'POST', path: '/platform/models/:id/check', title: 'a.checkModel', hint: 'h.checkModel', when: ({ stage }) => stage === 'registered' || stage === 'checked', fields: [REASON] },
@@ -73,7 +73,7 @@ export const platformScreens: readonly Screen[] = [
       { kind: 'list', id: 'verdicts', title: 's.verdicts', hint: 'h.verdicts', read: get('/platform/models/evidence'), items: 'verdicts', next: BY_CURSOR, columns: VERDICTS },
       {
         kind: 'list', id: 'approvals', title: 's.modelApprovals', hint: 'h.modelApprovals', read: get('/platform/models/evidence'), items: 'approvals', next: BY_CURSOR,
-        columns: [col('l.model', 'model', 'code'), col('l.toStage', 'to', 'state'), col('l.time', 'at', 'time'), col('l.askedBy', 'askedBy.id'), col('l.decidedBy', 'approvedBy.id'), col('l.carriedOutBy', 'carriedOutBy.id'), col('l.reason', 'reason'), col('l.report', 'report', 'code'), col('l.signature', 'signed', 'state')],
+        columns: [col('l.model', 'model', 'code'), col('l.toStage', 'to', 'stage'), col('l.time', 'at', 'time'), col('l.askedBy', 'askedBy.id'), col('l.decidedBy', 'approvedBy.id'), col('l.carriedOutBy', 'carriedOutBy.id'), col('l.reason', 'reason'), col('l.report', 'report', 'code'), col('l.signature', 'signed', 'state')],
       },
     ],
   },

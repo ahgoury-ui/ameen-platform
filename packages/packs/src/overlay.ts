@@ -31,6 +31,7 @@ const added = refine(object({ agent: id, subAgent: id, action: actionSchema }), 
 });
 const rule = refine(routingRule, (value, path, issues) => {
   if (value.locked) issues.add(`${path}.locked`, 'is for the rules of a pack');
+  if (value.urgent) issues.add(`${path}.urgent`, 'is for the rules of a pack');
 });
 
 const workflow = refine(workflowFile, (value, path, issues) => {

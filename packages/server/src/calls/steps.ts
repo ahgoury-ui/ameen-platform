@@ -11,6 +11,7 @@ import { errorFields, type Log } from '../log.js';
 import { CODE_DIGITS, type Codes } from './codes.js';
 import { Erased, awaitsDigits, signedInNow, unlessErased, type Call, type CallerIn, type Patch, type Records } from './record.js';
 import type { CallSettings } from './settings.js';
+import type { CallTime } from './time.js';
 import { NotYet, sentence, type Outcome, type Talk } from './talk.js';
 
 /** The provider waits five seconds at first. After this long it is told to ask again. */
@@ -31,6 +32,9 @@ export interface StepsDeps {
   readonly codes: Pick<Codes, 'spent' | 'missed'>;
   readonly talk: Pick<Talk, 'firstWords' | 'step'>;
   readonly erasures: ErasurePort;
+  readonly time: CallTime;
+  /** Whether the minutes that the plan of the tenant includes are used up. */
+  readonly usedUp: (scope: TenantScope) => Promise<boolean>;
   readonly settings: { current(scope: TenantScope): Promise<CallSettings | undefined> };
   /** Whether a model may work for this tenant now. What the provider hears and says is the work of one. */
   readonly mayCallModel: (scope: TenantScope) => Promise<boolean>;
@@ -108,10 +112,11 @@ export class Steps {
 
   /** The call has ended. What still runs for it comes to its end; nobody hears it. */
   async over(scope: TenantScope, name: string): Promise<void> {
-    const { records, now } = this.#deps;
+    const { records, now, time } = this.#deps;
     const key = await records.nameOf(scope, name);
     await this.#onRecord(scope, key);
     const call = await records.get(scope, key);
+    if (call) await time.upTo(scope, key, call);
     if (call && (await records.forget(scope, key))) await this.#took(scope, now() - call.at);
   }
 
@@ -171,6 +176,9 @@ export class Steps {
     const set = await this.#allowed(scope);
     if (!set) return { say: [...(isNew ? open : [sentence('stoppedOpen', locale)]), sentence('stopped', locale)], ends: true };
     if (isNew && (now() - begun > LONGEST_MS || (await this.#minutesOver(scope, set)))) return { say: [...open, sentence('timeOver', locale)], ends: true };
+    // What the plan includes is used up. Whoever is asked something, or waits for a person, goes on. Words and the key for a person go to the engine, which takes them for a person or for what is urgent and for nothing else.
+    const waits = question !== undefined || call.value === true || call.person === true;
+    if (isNew && !waits && !mayAskPeople(call) && (await this.#deps.usedUp(scope))) return { say: [sentence('usedUp', locale)], ends: true };
     return undefined;
   }
 
@@ -236,8 +244,12 @@ export class Steps {
 
   /** Writes what a step made of the call, once, and says whether it was this server that did. Whoever was signed in for it must be so still. */
   async #commit(scope: TenantScope, key: string, number: number, outcome: Outcome): Promise<boolean> {
-    const { records, now } = this.#deps;
+    const { records, now, time } = this.#deps;
     let took: number | undefined;
+    const before = await records.get(scope, key);
+    if (!before || before.step !== number || before.ended) return false;
+    // A step at which we end the call was of no use to anybody.
+    const timed = outcome.ends ? {} : await time.upTo(scope, key, before);
     await records.change(scope, key, (call) => {
       took = undefined;
       if (call.step !== number || call.ended) return undefined;
@@ -246,7 +258,7 @@ export class Steps {
       const { heard: _heard, ...next } = { ...call, ...patch } as Call;
       const { locale, agreed } = next;
       const listen: ScriptItem = { kind: 'listen', step: number + 1, locale, speech: agreed === true, one: agreed !== true, ...(awaitsDigits({ ...next, step: number + 1 }) ? { digits: CODE_DIGITS } : {}) };
-      return { ...next, step: number + 1, at: now(), last: { step: number, script: ends ? say : [...say, listen] }, ...(enters ? { due: { at: now(), who: { customerId: enters.who.customerId, level: enters.who.level } } } : {}), ...(ends ? { ended: true } : {}) };
+      return { ...next, ...timed, step: number + 1, at: now(), last: { step: number, script: ends ? say : [...say, listen] }, ...(enters ? { due: { at: now(), who: { customerId: enters.who.customerId, level: enters.who.level } } } : {}), ...(ends ? { ended: true } : {}) };
     });
     if (took !== undefined) await this.#took(scope, took);
     return took !== undefined;
@@ -257,6 +269,12 @@ export class Steps {
     await Promise.allSettled(this.#running.values());
   }
 }
+
+/** What may still be a request for a person: words, also those that were lost, the key for one, the key to hear again how, and a first silence. And whoever did not agree yet is not turned away before they know that a person can be asked for. */
+const mayAskPeople = ({ agreed, heard, silent }: Call): boolean => {
+  const caught = heard?.caught;
+  return agreed !== true || caught?.kind === 'words' || caught?.kind === 'lost' || (caught?.kind === 'keys' && (caught.keys === '0' || caught.keys === '*')) || (caught?.kind === 'nothing' && silent === 0);
+};
 
 /** The sign-in of the site has ended. Nothing of the conversation goes on, and nothing of an answer is told. */
 function signInOver({ locale }: Call, sessionId: string): Outcome {

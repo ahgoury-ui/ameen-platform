@@ -125,18 +125,18 @@ test('before a question nothing can be interrupted, what a person wrote neither:
 });
 
 /** Steps whose conversation is `work`, and a call in which somebody has signed in for a second. */
-async function stepping(work: (clock: { at: number }) => void, holds = async (): Promise<void> => undefined) {
+async function stepping(work: (clock: { at: number }) => void, holds = async (): Promise<void> => undefined, { usedUp = false, ...more }: { readonly usedUp?: boolean } & Partial<Call> = {}) {
   const made = parts();
   const { records, kv, now, clock } = made;
   let worked = 0;
   const say = [{ kind: 'say', text: 'your order', locale: 'en' }];
   const steps = new Steps({
     records, kv, now, erasures: { ...erasures, holds }, codes: { spent: async () => undefined }, crypto: cryptoRegistry, wait: async () => undefined, onLimit: () => undefined, log: () => undefined,
-    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, onSignedIn: async () => undefined,
+    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, time: { upTo: async () => ({}) }, usedUp: async () => usedUp, onSignedIn: async () => undefined,
     talk: { firstWords: async () => [], step: async () => ((worked += 1), work(clock), { say, patch: { said: say } }) },
   } as unknown as StepsDeps);
   const key = await records.nameOf(scope, 'call');
-  await records.begin(scope, key, call({ begun: now(), at: now(), signedIn: { ...who, until: now() + 1000 } }));
+  await records.begin(scope, key, call({ begun: now(), at: now(), signedIn: { ...who, until: now() + 1000 }, ...more }));
   return { ...made, key, worked: () => worked, press: async () => JSON.stringify(await steps.step(scope, 'call', 2, { kind: 'keys', keys: '1' })) };
 }
 
@@ -158,6 +158,14 @@ test('an erasure that begins while a step is worked on ends the call, also befor
   assert.deepEqual([worked(), await records.get(scope, key)], [1, undefined]);
 });
 
+test('when the minutes of a plan are used up a value that was asked for is still taken, and nothing else', async () => {
+  const asked = await stepping(() => undefined, undefined, { usedUp: true, value: true });
+  assert.match(await asked.press(), /your order/);
+  const other = await stepping(() => undefined, undefined, { usedUp: true });
+  assert.match(await other.press(), /cannot go on with calls at the moment/);
+  assert.deepEqual([asked.worked(), other.worked()], [1, 0]);
+});
+
 /** Two servers over one store, with the real digits and the real conversation. `stands` holds the first write of the way to a customer until it is let go. */
 async function twoServers(onSignedIn: (who: CallerIn) => Promise<void> = async () => undefined) {
   const made = parts();
@@ -168,7 +176,7 @@ async function twoServers(onSignedIn: (who: CallerIn) => Promise<void> = async (
   } as unknown as TalkDeps);
   const server = () => new Steps({
     records, kv, now, erasures, codes, crypto: cryptoRegistry, onLimit: () => undefined, log: () => undefined, wait: async (ms: number) => void (clock.at += ms),
-    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, talk,
+    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, time: { upTo: async () => ({}) }, usedUp: async () => false, talk,
     onSignedIn: async (_scope: unknown, _key: string, who: CallerIn) => {
       await onSignedIn(who);
       signedIn.push(who.customerId);

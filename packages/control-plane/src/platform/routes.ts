@@ -16,7 +16,9 @@ import { modeOf, whoAmI } from '../sections/tenant.js';
 import { LEDGER_RECOVER, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE, type PlatformKinds } from './kinds.js';
 import { modelEvidenceRoute } from '../model-evidence.js';
 import { modelRoutes } from './models.js';
+import type { TenantUsage } from '../metering/usage.js';
 import type { Tenants } from './tenants.js';
+import { usageRoutes } from './usage.js';
 
 const idOf = ({ params }: Call): string => params['id'] as string;
 
@@ -128,11 +130,11 @@ function deploymentRoutes(deps: ControlPlaneDeps, tenants: Tenants): Omit<Route,
   ];
 }
 
-export function platformRoutes(deps: ControlPlaneDeps, sources: ContentSources & { readonly tenants: Tenants }): readonly Route[] {
-  const { tenants, bundles, platformKinds: kinds } = sources;
+export function platformRoutes(deps: ControlPlaneDeps, sources: ContentSources & { readonly tenants: Tenants; readonly usage: TenantUsage }): readonly Route[] {
+  const { tenants, bundles, platformKinds: kinds, usage } = sources;
   return [
     ...routes('platform', 'session', [{ method: 'GET', path: '/platform/me', permission: 'signed-in', writes: false, input: NONE, summary: 'Who is signed in to the platform\'s own console, and what they may do.', run: async (call) => whoAmI(call) }]),
-    ...routes('platform', 'platform', [...tenantRecordRoutes(deps, tenants), ...requestRoutes(deps, tenants, bundles, kinds), ...deploymentRoutes(deps, tenants), ...modelRoutes(deps), modelEvidenceRoute(deps)]),
+    ...routes('platform', 'platform', [...tenantRecordRoutes(deps, tenants), ...requestRoutes(deps, tenants, bundles, kinds), ...deploymentRoutes(deps, tenants), ...modelRoutes(deps), modelEvidenceRoute(deps), ...usageRoutes(deps, tenants, kinds.catalogue, usage)]),
     ...changeRoutes(deps, sources, 'platform', '/platform'),
   ];
 }

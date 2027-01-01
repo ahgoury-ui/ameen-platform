@@ -76,6 +76,7 @@ const LOOSER: readonly [string, object][] = [
   ['a long term for records the pack does not list', { retention: { rules: { receipts: 36500 } } }],
   ['records of a kind the pack does not say, for a short time', { retention: { rules: { consent: 1 } } }],
   ['conversations kept for longer', { retention: { rules: { transcripts: 101 } } }],
+  ['a route that is marked as urgent', { routing: [{ id: 'x', reason: 'x', all: ['human'], agent: 'orders', urgent: true }] }],
   ['a route before the locked ones', { routing: [{ id: 'x', reason: 'x', all: ['human'], agent: 'orders', locked: true }] }],
   ['a disclosure in place of one of the pack', { disclosures: [{ version: '1', locale: 'en', text: 'None.', show: 'conversation_start' }] }],
   ['an action of the pack, added again', { actions: { add: [{ ...ADDED, action: { ...ADDED.action, id: 'orders.track' } }] } }],

@@ -12,7 +12,9 @@ import type { ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { only } from '../kinds.js';
 import { identityContent, type SeenChange } from '../sections/identity-content.js';
+import type { TenantUsage } from '../metering/usage.js';
 import { MODEL_ADVANCE, modelKind } from './models.js';
+import { planKinds, type Catalogue } from './plans.js';
 import { createBundleShelf, type BundleShelf } from './shelf.js';
 import { checkServed, checkTenantRecord } from './tenant-record.js';
 import type { Decided, Known, Tenants } from './tenants.js';
@@ -24,9 +26,9 @@ export const LEDGER_RECOVER = 'platform.ledger.recover';
 
 /** How long a tenant must have been out of service before it is erased: longer than any work of it that was under way takes to end. */
 export const QUIET_MS = 15 * 60_000;
-const TWO = { proposePermission: 'platform.tenants.manage', approvePermission: 'platform.tenants.manage', breakGlass: false } as const;
+export const TWO = { proposePermission: 'platform.tenants.manage', approvePermission: 'platform.tenants.manage', breakGlass: false } as const;
 
-const conflict = (detail: string): PlatformError => new PlatformError(ErrorCodes.CONFLICT, `control plane: ${detail}`);
+export const conflict = (detail: string): PlatformError => new PlatformError(ErrorCodes.CONFLICT, `control plane: ${detail}`);
 const textOf = (payload: JsonObject, key: string): string => {
   const value = payload[key];
   if (typeof value !== 'string' || value === '' || value.length > 256) throw invalid('this is not a change of this kind');
@@ -35,6 +37,7 @@ const textOf = (payload: JsonObject, key: string): string => {
 
 export interface PlatformKinds {
   readonly kinds: readonly ChangeKind[];
+  readonly catalogue: Catalogue;
   /** Bundles of tenants that are not there. */
   readonly shelf: BundleShelf;
   /** What a change would do and what is there now, for whoever decides on it. Nothing for one whose tenant or bundle is gone. */
@@ -45,11 +48,11 @@ export interface PlatformKinds {
  * The tenant a change is about: the id, and when the tenant with that id was made. An id can be
  * given again after an erasure, and what two people decided about one tenant is not about the next.
  */
-function readAbout(tenants: Tenants, payload: JsonObject): { readonly id: Tenant['id']; readonly madeAt: string } {
+export function readAbout(tenants: Tenants, payload: JsonObject): { readonly id: Tenant['id']; readonly madeAt: string } {
   return { id: tenants.checkId(textOf(payload, 'tenantId')), madeAt: textOf(payload, 'madeAt') };
 }
 
-async function sameTenant(tenants: Tenants, { id, madeAt }: ReturnType<typeof readAbout>): Promise<Known> {
+export async function sameTenant(tenants: Tenants, { id, madeAt }: ReturnType<typeof readAbout>): Promise<Known> {
   const found = await tenants.known(id);
   if (found.tenant.createdAt !== madeAt) throw conflict('this was asked for another tenant, which had this id before');
   return found;
@@ -86,7 +89,7 @@ async function decidedOn({ policy, reservedScope }: ControlPlaneDeps, changeId: 
   return { changeId, reason: request?.reason ?? '', approvedBy: [request?.maker.id, request?.decision?.by.id].filter((id): id is string => id !== undefined) };
 }
 
-function eraseKind(deps: ControlPlaneDeps, tenants: Tenants, shelf: BundleShelf): ChangeKind {
+function eraseKind(deps: ControlPlaneDeps, tenants: Tenants, shelf: BundleShelf, usage: Pick<TenantUsage, 'settle'>): ChangeKind {
   const { platform, clock } = deps;
   const read = (payload: JsonObject): ReturnType<typeof readAbout> & { readonly version: number } => {
     only(payload, 'tenantId', 'madeAt', 'version');
@@ -111,6 +114,8 @@ function eraseKind(deps: ControlPlaneDeps, tenants: Tenants, shelf: BundleShelf)
       await tenants.record('platform.tenant.erasing', by, subject, { changeId, displayName: tenant.displayName });
       // From here on nobody can put it back into service. One that was interrupted is asked for again and goes on.
       const version = await platform.tenants.put(platformScope(), { ...tenant, status: 'deleted' }, { ifVersion: wanted.version });
+      // While its ledger is still there: what it used, and the invoice for it. Trouble with that does not hold an erasure up.
+      await usage.settle(tenant).catch(() => tenants.record('platform.tenant.usage_not_settled', by, subject, { changeId }));
       // Not before that write has won: a note without an erasure would let a ledger begin again that nobody erased.
       await tenants.noteErasure(tenant.id, await decidedOn(deps, changeId));
       await shelf.forget(tenant.id);
@@ -228,13 +233,15 @@ function contentsOf(deps: ControlPlaneDeps, tenants: Tenants, shelf: BundleShelf
   };
 }
 
-export function createPlatformKinds(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles): PlatformKinds {
+export function createPlatformKinds(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles, usage: TenantUsage): PlatformKinds {
   const shelf = createBundleShelf(deps, bundles);
   const { inner, ...identity } = identityKind(deps, tenants);
   const model = modelKind(deps);
+  const plans = planKinds(deps, tenants);
   return {
-    kinds: [identity, eraseKind(deps, tenants, shelf), restoreKind(deps, tenants, bundles, shelf), recoverKind(deps, tenants), model.kind],
+    kinds: [identity, eraseKind(deps, tenants, shelf, usage), restoreKind(deps, tenants, bundles, shelf), recoverKind(deps, tenants), model.kind, ...plans.kinds],
+    catalogue: plans.catalogue,
     shelf,
-    contents: { ...contentsOf(deps, tenants, shelf, inner), [MODEL_ADVANCE]: { reads: ['platform.tenants.read'], look: model.look } },
+    contents: { ...contentsOf(deps, tenants, shelf, inner), [MODEL_ADVANCE]: { reads: ['platform.tenants.read'], look: model.look }, ...plans.contents },
   };
 }

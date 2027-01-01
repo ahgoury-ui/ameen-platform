@@ -3,6 +3,7 @@ import type {
   ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, ErasurePort, IdGenerator, IdentityPort, JsonObject, JsonPrimitive, JsonValue,
   KnowledgePort, Locale, ModelPort, ModelSession, OutboundPort, PackRegistryPort, ProposalGatePort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
+import type { Passing } from './allowance.js';
 import type { CaseWhy } from './cases/types.js';
 import type { CaseOfTurn } from './cases/turn.js';
 import type { Evidence } from './grounding/evidence.js';
@@ -94,6 +95,11 @@ export interface RuntimeOptions {
   readonly requiredConsent?: readonly string[];
   /** Told of every turn that ended the ordinary way, once, after its answer is kept. Nobody waits for it, and what it throws is dropped. For watching a new model. */
   readonly onTurn?: (tenant: Tenant, turn: { readonly session?: ModelSession; readonly trace: TurnTrace }) => void;
+  /**
+   * Asked once before a new request is begun, and never for an answer to something that is open:
+   * what the tenant agreed on may be used up. Without it nothing is. What it throws lets the turn go on.
+   */
+  readonly allowance?: (scope: TenantScope, asked: { readonly channel: string; readonly newConversation: boolean }) => Promise<{ readonly measure: string } | undefined>;
   /** After a plain answer, ask the pack's suggestion action whether something may help. Policy still decides. */
   readonly suggestions?: boolean;
   /** For channels that can reach a customer who has not asked. Without it, what people write waits until it is fetched. */
@@ -285,6 +291,10 @@ export interface TurnContext {
   readonly findings: Findings;
   /** No model is called in this turn: the customer's name could not be had. */
   readonly noModel: boolean;
+  /** The turn is part of a conversation that was counted already. */
+  readonly conversing: boolean;
+  /** It was asked, once, whether the tenant may take a new request: it may, or only this goes to people. */
+  gate?: 'open' | Passing;
   /** Every part that came from an answer of the gateway, as it was made: what the turn did, whatever becomes of the turn. */
   readonly told: Part[];
   now(): number;

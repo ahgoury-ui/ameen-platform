@@ -2789,6 +2789,157 @@
       ]
     },
     {
+      "id": "edge-usage-count",
+      "title": "What a tenant is charged for is a function of its signed ledger, which anybody with an export can count again; a stop, a second server or a late entry counts nothing twice, and one wrong clock closes no month",
+      "layer": "edge",
+      "stride": [
+        "tampering",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/usage-ledger.test.ts",
+          "name": "what customers did on every channel, with a stop in between, is what is shown, what is charged and what an exported ledger counts to"
+        },
+        {
+          "file": "packages/control-plane/tests/metering.test.ts",
+          "name": "a server that stops at any write of closing a month and sending its invoice, before it was written: another goes on, and nothing is twice or lost"
+        },
+        {
+          "file": "packages/control-plane/tests/metering.test.ts",
+          "name": "two servers close the same month and send the same invoice while customers go on"
+        },
+        {
+          "file": "tools/tests/usage-calls.test.ts",
+          "name": "a call of which nobody says that it ended counts up to the last thing the caller did, and never by what the provider says of its length"
+        },
+        {
+          "file": "tools/tests/usage-calls.test.ts",
+          "name": "of two servers at the same step, and at the same end, the time counts once"
+        },
+        {
+          "file": "packages/control-plane/tests/metering.test.ts",
+          "name": "what comes after a month was closed changes the next one, which says so; also when it takes back what was counted"
+        },
+        {
+          "file": "tools/tests/verify-usage.test.ts",
+          "name": "a statement that is signed and wrong is found, by whom and whatever it was signed"
+        },
+        {
+          "file": "packages/control-plane/tests/metering-time.test.ts",
+          "name": "a server whose clock is thirteen months ahead closes nothing, removes nothing and makes no invoice; the operator is told once a day, and the month is closed at its time"
+        },
+        {
+          "file": "packages/control-plane/tests/metering-time.test.ts",
+          "name": "after a long time without a server a person says which day it is; only the day that the server has itself, and it is on record"
+        },
+        {
+          "file": "packages/trust/tests/metering.test.ts",
+          "name": "wherever retention cuts a ledger, no statement that was right is called wrong, and each month stands with the figures it was closed with"
+        }
+      ],
+      "limits": "It shows what the ledger holds. A sound that could not be written down is free, and the length of what is spoken is an estimate. A clock that is wrong by less than three days closes a month by as much too early, and the very first round takes the clock as it is."
+    },
+    {
+      "id": "edge-plan-limits",
+      "title": "No plan can name what protects a tenant or its customers; a limit answers before anything is begun, what is open can be finished, and a person who is asked for and what is urgent go to people all the same",
+      "layer": "edge",
+      "stride": [
+        "denial_of_service"
+      ],
+      "tests": [
+        {
+          "file": "packages/control-plane/tests/plans.test.ts",
+          "name": "nothing that protects a tenant or its customers can be part of a plan, neither as a feature nor as something that is measured"
+        },
+        {
+          "file": "tools/tests/usage-limit.test.ts",
+          "name": "a new request is turned away in words on every channel, a question that waits for a yes is answered, and it is free"
+        },
+        {
+          "file": "tools/tests/usage-calls.test.ts",
+          "name": "when the call minutes of a plan are used up a call can only ask for a person, and one that goes on ends after a sentence: not before a yes that is waited for, and not while a person is"
+        },
+        {
+          "file": "tools/tests/usage-limit.test.ts",
+          "name": "a request that waits for a person is kept, both sides go on with it, and an erasure, an export and the kill switch work"
+        },
+        {
+          "file": "packages/control-plane/tests/limiter.test.ts",
+          "name": "while the count cannot be read a request goes on, and the trouble is told; what was used up before stays so"
+        },
+        {
+          "file": "packages/agent-runtime/tests/usage-people.test.ts",
+          "name": "whoever asks for a person is handed over, whatever else the message says, and nothing of the rest is done"
+        },
+        {
+          "file": "packages/agent-runtime/tests/usage-people.test.ts",
+          "name": "where the tenant has no desk, the answer is what it is without a plan, and what an urgent request needs can be given"
+        },
+        {
+          "file": "tools/tests/usage-limit.test.ts",
+          "name": "with a plan that includes nothing a person can be asked for on every channel, and what is stolen goes to one; the rest of the message is not answered"
+        }
+      ],
+      "limits": "While the count cannot be read a limit does not hold, and several servers together can be over it by what runs in ten seconds. That a person is asked for is known by the rules of the packs and not by a model: who says it in other words is told how to say it. Sound on the web is refused when its minutes are used up, and the customer writes."
+    },
+    {
+      "id": "edge-plan-people",
+      "title": "A plan and who has it are decided by two people of the operator; a version never changes, and each tenant sees its own usage and nobody else's",
+      "layer": "edge",
+      "stride": [
+        "elevation_of_privilege",
+        "information_disclosure",
+        "tampering"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/usage-admin.test.ts",
+          "name": "a version of a plan is for good, a tenant keeps the one it was given, and both take two people"
+        },
+        {
+          "file": "tools/tests/usage-admin.test.ts",
+          "name": "each tenant sees its own and nobody else's, and what models cost is for the operator"
+        }
+      ]
+    },
+    {
+      "id": "edge-invoices",
+      "title": "An invoice is sent once under one id, what is not known is said so, and no number of a card has a place",
+      "layer": "edge",
+      "stride": [
+        "tampering",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "one that arrived although nobody heard so is looked up and not sent again, and not before the time of a server is over"
+        },
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "one that never arrived is sent again under the same id"
+        },
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "what models cost the operator is in no part of an invoice: not for the system that sends it, not in the document and not in its entry"
+        },
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "an invoice whose time is over goes once, also when a server stops on the way or two do it; and never one that is still on its way"
+        },
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "\"not known\" is kept and shown as that, and it is asked again until there is an answer"
+        },
+        {
+          "file": "tools/tests/billing-port.test.ts",
+          "name": "a company that sends them, as the tests have it: the same id twice is one invoice"
+        }
+      ],
+      "limits": "No system that sends invoices is in the repository; one that is put in has to hold the same id twice as one, and the tests of the port check that."
+    },
+    {
       "id": "apps-text",
       "title": "The widget and the console draw what came as text: markup of a customer, a model or a tenant is never run, and only web addresses become links",
       "layer": "apps",

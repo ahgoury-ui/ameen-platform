@@ -21,6 +21,7 @@ Work packages add task guides here for the behaviour they introduce.
 - [WhatsApp](whatsapp.md): trying it without an account, what a tenant needs later and what goes where, what customers and staff see, its limits, when nothing arrives.
 - [Voice](voice.md): letting customers speak in the chat, what the operator and the tenant do for it, what customers have, limits, kinds of cost, what the law asks in general, when something does not work.
 - [Telephone](telephone.md): trying a call without an account, what a tenant needs later, what callers have, limits, when something does not work.
+- [Usage and plans](usage-and-plans.md): what is counted and as what, checking it from an exported ledger, plans as data, what happens at a limit, invoices and who sends them.
 - [Deploy](deploy.md): the container image, one machine with Compose or systemd, the reader of documents, the key of a release, backup and restore.
 - [Observability](observability.md): objectives, alerts, dashboards for Prometheus and Grafana; what to do when an alert comes is in the [runbooks](../runbooks/README.md).
 - [Security](security.md): the threat model and the tests that hold each control, the risks that remain, the attacks in the release gate, card numbers, the scan for secrets, the review of the controls against abuse.

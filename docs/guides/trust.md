@@ -66,6 +66,8 @@ npm run verify:ledger -- demo-shop.jsonl --keys keys.json --ledger tenant/demo-s
 
 The tool needs the export and a file of public keys (`[{ alg, kid, spki }]` or `{ "keys": [...] }`) and nothing else: no database, no network, no platform configuration. Get the keys from the operator by a route other than the export.
 
+`npm run verify:usage` takes the same file and also counts what the tenant used again ([Usage and plans](usage-and-plans.md)).
+
 | Option | Meaning |
 |---|---|
 | `--keys <file>` | The public keys to trust |

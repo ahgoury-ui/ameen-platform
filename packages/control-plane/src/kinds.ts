@@ -9,6 +9,7 @@ import { ErrorCodes, PlatformError, canonicalJson, type JsonObject, type JsonVal
 import type { TenantModelSettings } from '@ameen/model-gateway';
 import type { ChangeKind } from '@ameen/policy';
 import type { ChannelPort, ControlPlaneDeps } from './deps.js';
+import type { Feature } from './metering/plans.js';
 import { invalid } from './input.js';
 
 export const CONSENT_KIND = 'consent.version.activate';
@@ -141,25 +142,31 @@ function handoffKind({ runtime: { handoff } }: ControlPlaneDeps): ChangeKind {
 }
 
 /** A channel through another company. The payload says in words what passes through it, and whoever is responsible for privacy approves exactly those. */
-function channelKind(kind: string, subject: string, channel: ChannelPort): ChangeKind {
+function channelKind(kind: string, feature: Feature, channel: ChannelPort, metering: ControlPlaneDeps['metering']): ChangeKind {
   const read = (scope: TenantScope, payload: JsonObject) => {
     only(payload, 'settings', 'replaces', 'passes');
     const { replaces, passes } = payload;
     if (!Number.isSafeInteger(replaces) || canonicalJson(passes as JsonValue) !== canonicalJson({ ...channel.passes })) throw invalid('this is not a change of this kind');
     return { settings: channel.settings.check(scope, payload['settings']), replaces: replaces as number };
   };
+  /** Only for switching it on: one that is on may be set anew, also when the plan of the tenant has it no longer. */
+  const allowed = async (scope: TenantScope): Promise<void> => ((await channel.settings.view(scope)).on ? undefined : metering.mayHave(scope, feature));
   return {
     kind, proposePermission: 'tenant.manage', approvePermission: 'privacy.manage', breakGlass: false,
-    subjectOf: () => subject,
-    permits: async (scope, _who, payload) => void read(scope, payload),
+    subjectOf: () => `settings:${feature}`,
+    async permits(scope, _who, payload) {
+      read(scope, payload);
+      await allowed(scope);
+    },
     async apply(scope, { payload, appliedBy, id }) {
       const { settings, replaces } = read(scope, payload);
+      await allowed(scope);
       await channel.settings.set(scope, settings, { actor: appliedBy, changeId: id, replaces });
     },
   };
 }
 
-export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps), channelKind(WHATSAPP_KIND, 'settings:whatsapp', deps.whatsapp), channelKind(VOICE_KIND, 'settings:voice', deps.voice), channelKind(CALLS_KIND, 'settings:calls', deps.calls)];
+export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps), channelKind(WHATSAPP_KIND, 'whatsapp', deps.whatsapp, deps.metering), channelKind(VOICE_KIND, 'voice', deps.voice, deps.metering), channelKind(CALLS_KIND, 'calls', deps.calls, deps.metering)];
 
 /** How a person is named where their identifier must not stand. */
 export const personDigest = async (deps: Pick<ControlPlaneDeps, 'trust'>, scope: TenantScope, subjectId: string): Promise<string> => {

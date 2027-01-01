@@ -80,6 +80,7 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   // The number
   ['a new step in a pack that says 2', (t) => { t['pack.json'].format = 2; t['workflows/cancel.json'].steps[0].kind = 'collect'; delete tell(t).notifies; t['workflows/refund.json'].steps = [{ id: 'ask', kind: 'wait', within: '1m', next: 'done' }, { id: 'done', kind: 'end' }]; }, /refund step ask: is of format 3, and pack\.json says 2/],
   ['the mark in a pack that says 2', (t) => { t['pack.json'].format = 2; t['workflows/cancel.json'].steps[0].kind = 'collect'; delete t['workflows/refund.json']; }, /orders\.tell: notifies is of format 3, and pack\.json says 2/],
+  ['what is urgent in a pack that says 2', (t) => { t['pack.json'].format = 2; t['workflows/cancel.json'].steps[0].kind = 'collect'; t['routing.json'].rules[1].urgent = true; }, /rule cancel: urgent is of format 3, and pack\.json says 2/],
   ['the mark of a request for a person in a pack that says 2', (t) => { t['pack.json'].format = 2; t['workflows/cancel.json'].steps[0].kind = 'collect'; asksForPerson(t); }, /orders\.tell: handsOver is of format 3, and pack\.json says 2/],
   ['the old word in a pack that says 3', (t) => (t['workflows/cancel.json'].steps[0].kind = 'collect'), /step ask: is called ask in format 3/],
   ['a name that is for tenants', (t) => (t['workflows/refund.json'].id = 'x-refund'), /may not start with x-/],

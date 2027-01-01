@@ -39,6 +39,9 @@ export interface Call {
   readonly begun: number;
   /** Until when its minutes were counted. */
   readonly at: number;
+  /** Milliseconds the caller was on the line for us, and how many of them the ledger has. See `time.ts`. */
+  readonly used?: number;
+  readonly timed?: number;
   /** The step that is waited for. */
   readonly step: number;
   /** The answer to the step before it. The provider may ask for it again. */

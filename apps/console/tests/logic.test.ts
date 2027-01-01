@@ -158,6 +158,17 @@ test('every text is used, is there in both languages, and says something', () =>
   assert.deepEqual(Object.entries(ar).filter(([key, text]) => text.trim() === '' || (!/[\u0600-\u06ff]/.test(text) && en[key as keyof typeof en] !== text)), []);
 });
 
+test('no text of one screen takes the place of another with the same name', () => {
+  const root = join(import.meta.dirname, '../src/texts');
+  for (const language of ['en', 'ar']) {
+    const texts = new Map<string, Set<string>>();
+    for (const file of readdirSync(root).filter((name) => name === `${language}.ts` || name.startsWith(`${language}-`))) {
+      for (const [, key = '', text = ''] of readFileSync(join(root, file), 'utf8').matchAll(/'([a-z]\.[\w.]+)': '((?:[^'\\]|\\.)*)'/g)) texts.set(key, (texts.get(key) ?? new Set()).add(text));
+    }
+    assert.deepEqual([...texts].filter(([, given]) => given.size > 1).map(([key]) => key), [], language);
+  }
+});
+
 /** Relative luminance and contrast as WCAG 2.2 defines them. */
 function contrast(one: string, other: string): number {
   const light = (colour: string): number => {
@@ -191,4 +202,19 @@ test('a share is said as a part of a hundred and a day as a date, in the numeral
   assert.deepEqual([shown(0.4567, 'share', 'en', en), shown(1.5, 'share', 'en', en), shown(0, 'share', 'en', en), shown(undefined, 'share', 'en', en)], ['45.7%', '150%', '0%', undefined]);
   assert.equal(shown('2026-12-20', 'day', 'en', en), 'Dec 20, 2026', 'the day that is written, wherever the reader is');
   assert.equal(shown('something else', 'day', 'ar', ar), 'something else');
+});
+
+test('a source that was withdrawn and a model that was given up are not one word, and what has no word of its own is said as everywhere', () => {
+  for (const texts of [en, ar]) {
+    const word = (screen: string, block: string, path: string): string | undefined => {
+      const found = SCREENS.find(({ id }) => id === screen)?.blocks.find(({ id }) => id === block);
+      const column = found?.kind === 'list' ? found.columns.find((one) => one.path === path) : undefined;
+      return column && shown('withdrawn', column.show ?? 'text', 'en', texts);
+    };
+    assert.equal(word('knowledge', 'sources', 'state'), texts['v.withdrawn']);
+    const models = SCREENS.flatMap(({ id, blocks }) => blocks.flatMap((block) => (block.kind === 'list' ? block.columns.filter(({ path }) => path === 'stage').map(({ path }) => word(id, block.id, path)) : [])));
+    assert.ok(models.length > 1 && models.every((one) => one === texts['v.stage_withdrawn']), String(models));
+    assert.notEqual(texts['v.stage_withdrawn'], texts['v.withdrawn']);
+    assert.equal(shown('canary', 'stage', 'en', texts), texts['v.canary']);
+  }
 });

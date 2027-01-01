@@ -4,7 +4,7 @@
  * Only a turn that was conducted to its end at its first try leaves a question open; every other
  * end leaves nothing open, in the session and at the action gateway.
  */
-import { ErrorCodes, isPlatformError, type ModelSession, type Tenant, type TenantScope, type TurnRequest } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, type JsonObject, type ModelSession, type Tenant, type TenantScope, type TurnRequest } from '@ameen/kernel';
 import { handedOver, type CaseOfTurn } from './cases/turn.js';
 import { compose, draftOf } from './compose.js';
 import { Halted, createContext, endingOf, fixedEnding, type Ending } from './context.js';
@@ -13,6 +13,7 @@ import { readBack } from './heard.js';
 import type { Findings } from './intake.js';
 import { TurnLost, type Journal } from './journal.js';
 import { say } from './messages.js';
+import { inConversation, opensConversation } from './conversation.js';
 import { loadPackView } from './pack-view.js';
 import { closed, openedFor, sealed } from './question.js';
 import { RunsOfTurn } from './runs/news.js';
@@ -59,9 +60,14 @@ export interface Outcome {
   readonly runs?: RunsOfTurn;
   /** The assistant said nothing in it: the message was a person's to answer, or the customer left the case. */
   readonly aside?: true;
+  /** It began a conversation, at this time. */
+  readonly began?: number;
   /** What the gateway answered in it. */
   readonly told?: readonly Part[];
 }
+
+/** What the count of a tenant's use reads beside the status. The kind of the channel and nothing of the caller. */
+const countingOf = (request: TurnRequest, { resumed }: Journal): JsonObject => ({ channel: request.channel.kind, ...(resumed > 0 ? { resumed } : {}) });
 
 export interface EndsDeps {
   readonly options: RuntimeOptions;
@@ -85,7 +91,15 @@ export class Ends {
 
   async #note(work: Work, reason: string): Promise<void> {
     const { scope, turnId } = work;
-    await this.#deps.options.ledger.append(scope, { type: 'runtime.turn.failed', actor: { kind: 'system', id: 'agent-runtime' }, subject: `turn:${turnId}`, data: { requestId: turnId, reason }, occurredAt: new Date(this.#deps.now()).toISOString() });
+    await this.#deps.options.ledger.append(scope, { type: 'runtime.turn.failed', actor: { kind: 'system', id: 'agent-runtime' }, subject: `turn:${turnId}`, data: { requestId: turnId, reason, startedAt: new Date(work.startedAt).toISOString() }, occurredAt: new Date(this.#deps.now()).toISOString() });
+  }
+
+  /**
+   * Written before anything of a turn whose server stopped is gone on with. Its customer waited
+   * because of us: whoever counts takes the turn off, also when its end is on record already.
+   */
+  async tookUp(scope: TenantScope, turnId: string, startedAt: number): Promise<void> {
+    await this.#deps.options.ledger.append(scope, { type: 'runtime.turn.resumed', actor: { kind: 'system', id: 'agent-runtime' }, subject: `turn:${turnId}`, data: { requestId: turnId, startedAt: new Date(startedAt).toISOString() }, occurredAt: new Date(this.#deps.now()).toISOString() });
   }
 
   /** The end of a turn of which nothing is at hand but its record. It says that nothing changed only when no write was ever started. */
@@ -113,6 +127,7 @@ export class Ends {
   async conducted(work: Work, journal: Journal): Promise<Outcome> {
     const { request, turnId, record } = work;
     const again = journal.resumed > 0;
+    const counting = countingOf(request, journal);
     const firstOfSession = record.turns === 0;
     const expiresAt = work.startedAt + this.#deps.limits.dialogueMs;
     let ctx: TurnContext | undefined;
@@ -128,8 +143,9 @@ export class Ends {
       if ((await ctx.modeNow()) === 'stopped') throw new Halted();
       const ending = readBack(ctx, all, endingOf(ctx, all, await compose(ctx, all, text), firstOfSession));
       if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${ctx.sessionName}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
-      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: ctx.sessionName, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
-      const runs = { told: ctx.told, ...(ctx.runs ? { runs: ctx.runs } : {}) };
+      const opens = !again && opensConversation(record, work.startedAt, ending.response.status);
+      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: ctx.sessionName, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds], ...counting, ...(opens ? { opens } : {}) });
+      const runs = { ...(opens ? { began: work.startedAt } : {}), told: ctx.told, ...(ctx.runs ? { runs: ctx.runs } : {}) };
       if (again) return { ending, dialogue: { ...closed(ctx.dialogue), expiresAt }, ordinary: false, ...runs };
       const dialogue = { ...sealed(ctx.dialogue, turnId, this.#deps.now()), expiresAt };
       if (!dialogue.question) return { ending, dialogue, ordinary: true, ...runs };
@@ -153,7 +169,7 @@ export class Ends {
   async #aside(ctx: TurnContext, parts: readonly Part[], expiresAt: number): Promise<Outcome> {
     const { response, trace } = endingOf(ctx, parts, parts.map(({ text }) => text).filter((text) => text !== '').join(' '), false);
     const { disclosure: _none, ...rest } = response;
-    await ctx.audit('runtime.turn.completed', `turn:${ctx.turnId}`, { requestId: ctx.turnId, sessionId: ctx.sessionName, status: rest.status, strategy: trace.strategy, strategyLevel: trace.strategyLevel, grounding: trace.grounding, receipts: [] });
+    await ctx.audit('runtime.turn.completed', `turn:${ctx.turnId}`, { requestId: ctx.turnId, sessionId: ctx.sessionName, status: rest.status, strategy: trace.strategy, strategyLevel: trace.strategyLevel, grounding: trace.grounding, receipts: [], ...countingOf(ctx.request, ctx.journal), aside: true });
     return { ending: { response: rest, trace: { ...trace, routes: [] } }, dialogue: { ...ctx.dialogue, expiresAt }, ordinary: ctx.journal.resumed === 0, aside: true };
   }
 
@@ -176,7 +192,7 @@ export class Ends {
     const hidden = open.asking !== undefined && runs?.hides(open.asking.run) === true;
     if (runs && (hidden || sawLast === undefined)) runs.mention = true;
     const dialogue = hidden ? closed(open) : open;
-    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(stamp === undefined ? {} : { stamp }), ...sessionOf(work), ...(runs ? { runs } : {}), ...(work.cases ? { cases: work.cases } : {}), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
+    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, conversing: inConversation(record, startedAt), ...(stamp === undefined ? {} : { stamp }), ...sessionOf(work), ...(runs ? { runs } : {}), ...(work.cases ? { cases: work.cases } : {}), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
     if (orphan) await quietly(closeAtGateway(ctx, orphan));
     return ctx;
   }

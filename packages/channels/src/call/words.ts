@@ -7,6 +7,7 @@ const WORDS = {
   agree: { en: 'If you agree, and to go on in English, press {key}.', ar: 'إذا كنت موافقاً وللمتابعة بالعربية، اضغط {key}.' },
   notAgreed: { en: 'You did not agree, so nothing was listened to, and this call ends here. You can also write to us on our site.', ar: 'لم توافق، ولذلك لم نستمع إلى أي شيء، وتنتهي المكالمة هنا. يمكنك أيضاً مراسلتنا عبر موقعنا.' },
   welcome: { en: 'Thank you. For a person press 0, to hear something again press star, and to sign in press 9. What can I do for you?', ar: 'شكراً لك. للتحدث إلى موظف اضغط 0، ولإعادة ما قيل اضغط النجمة، ولتسجيل الدخول اضغط 9. كيف يمكنني مساعدتك؟' },
+  onlyPerson: { en: 'Thank you. The assistant cannot take new requests at the moment. For a person press 0, or say what is urgent. To hear this again press star.', ar: 'شكراً لك. لا يمكن للمساعد استقبال طلبات جديدة في الوقت الحالي. للتحدث إلى موظف اضغط 0، أو قل ما هو عاجل. ولإعادة ما قيل اضغط النجمة.' },
   yesNo: { en: 'On the telephone: press 1 for yes, or 2 for no.', ar: 'على الهاتف: اضغط 1 للموافقة أو 2 للرفض.' },
   howToSignIn: {
     en: 'Sign in on our site, open the chat there, and choose “I am on the telephone”. It shows 8 digits. Press them on your telephone now. Do this only because you called us yourself, and never tell anybody the digits.',
@@ -35,6 +36,7 @@ const WORDS = {
   stoppedOpen: { en: 'It is not known whether what you asked for last was carried out. Look on our site, or ask a member of staff.', ar: 'لا يُعرف ما إذا كان آخر ما طلبته قد نُفِّذ. راجع موقعنا أو اسأل أحد الموظفين.' },
   notDone: { en: 'What waited for your answer was not carried out.', ar: 'ما كان بانتظار ردك لم يُنفَّذ.' },
   timeOver: { en: 'The time of this call is over. You can go on writing on our site. Goodbye.', ar: 'انتهى وقت هذه المكالمة. يمكنك المتابعة كتابةً عبر موقعنا. مع السلامة.' },
+  usedUp: { en: 'The assistant cannot go on with calls at the moment, so this call ends here. Nothing was done with what you said last. You can write to us on our site.', ar: 'لا يمكن للمساعد متابعة المكالمات حالياً، ولذلك تنتهي المكالمة هنا. لم يُنفَّذ شيء بما قلته أخيراً. يمكنك مراسلتنا عبر موقعنا.' },
   full: { en: 'We cannot take this call now. Please write to us on our site, or call later.', ar: 'لا يمكننا استقبال هذه المكالمة الآن. يرجى مراسلتنا عبر موقعنا أو الاتصال لاحقاً.' },
   callOver: { en: 'This call cannot go on. Please call again.', ar: 'لا يمكن متابعة هذه المكالمة. يرجى الاتصال مرة أخرى.' },
   cut: { en: 'This call cannot go on. If you asked for something and heard no answer to it, it is not known whether it was carried out. Please look on our site, or ask a member of staff.', ar: 'لا يمكن متابعة هذه المكالمة. إذا طلبت شيئاً ولم تسمع رداً عليه، فلا يُعرف ما إذا كان قد نُفِّذ. يرجى مراجعة موقعنا أو سؤال أحد الموظفين.' },

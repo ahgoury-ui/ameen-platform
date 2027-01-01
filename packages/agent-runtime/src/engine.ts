@@ -6,7 +6,7 @@
  */
 import {
   ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, isPlatformError, nameOfSession, sessionName, systemClock, tenantIdOf, tryCurrentTenantContext, withTenant,
-  type CryptoRegistry, type DataSubjectSource, type ErrorCode, type HandoffView, type JsonObject, type RetentionTarget, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
+  type CryptoRegistry, type DataSubjectSource, type ErrorCode, type HandoffView, type RetentionTarget, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
 } from '@ameen/kernel';
 import { fixedEnding, traceData, type Fixed } from './context.js';
 import { onRecord, withNotices, withStanding } from './ending.js';
@@ -16,6 +16,7 @@ import { say } from './messages.js';
 import { Ends, sessionOf, type Work } from './outcome.js';
 import { createPeople, type People } from './people.js';
 import { closed } from './question.js';
+import { soundRequest, storedRequest } from './request.js';
 import { Cases } from './cases/cases.js';
 import { deedsOf } from './cases/history.js';
 import { casesTarget, withCases } from './cases/personal.js';
@@ -66,22 +67,6 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
 
 const isLost = (error: unknown): boolean => error instanceof TurnLost;
 const NOTHING_FOUND: Findings = { cards: 0, secrets: 0 };
-
-/** The request as it is kept in the record: without the caller's token, which lives for the turn only. */
-function storedRequest(request: TurnRequest): JsonObject {
-  const { principal, ...rest } = request;
-  const { subjectToken: _never, ...who } = principal ?? ({} as NonNullable<TurnRequest['principal']>);
-  return JSON.parse(JSON.stringify({ ...rest, ...(principal ? { principal: who } : {}) })) as JsonObject;
-}
-
-function soundRequest(request: TurnRequest): boolean {
-  const { input } = request;
-  const text = (value: unknown, most: number): boolean => typeof value === 'string' && value.length > 0 && value.length <= most;
-  if (!text(request.sessionId, 256) || !text(request.locale, 35) || typeof request.customer !== 'object' || request.customer === null || typeof input !== 'object' || input === null) return false;
-  if (input.kind === 'text') return typeof input.text === 'string';
-  if (input.kind === 'confirmation') return text(input.token, 1024) && typeof input.accepted === 'boolean';
-  return input.kind === 'ui_action' && text(input.actionId, 256);
-}
 
 class Engine implements AgentRuntime {
   readonly switches: Switches;
@@ -292,6 +277,7 @@ class Engine implements AgentRuntime {
     if (!received || !request) {
       // Either it stopped before its first record and did nothing, so the session is as it was, with whatever an earlier turn left open; or it had ended, and its record was cut down to how it was handled: then nothing of it stays open.
       const done = await session.result(turnId);
+      if (done) await this.#ends.tookUp(scope, turnId, Date.parse(done.response.timings.startedAt));
       await session.release(turnId, done ? closed(done.dialogue) : record.dialogue);
       return;
     }
@@ -316,6 +302,7 @@ class Engine implements AgentRuntime {
       if (error instanceof TurnLost && !again) await session.release(turnId, work.record.dialogue);
       throw error;
     });
+    if (again) await this.#ends.tookUp(scope, turnId, work.startedAt);
     const kept = completed ? await session.result(turnId) : undefined;
     if (kept) {
       const trace = completed?.['trace'] as unknown as TurnTrace | undefined;
@@ -355,7 +342,7 @@ class Engine implements AgentRuntime {
     const { scope, request, turnId, session, record, cases } = work;
     const log = this.#options.storage.events;
     const again = journal.resumed > 0;
-    const { ending, dialogue, ordinary, unseen, runs, told, aside } = journal.resumed > this.#limits.maxResumes ? await this.#ends.givenUp(work, journal) : await this.#ends.conducted(work, journal);
+    const { ending, dialogue, ordinary, unseen, runs, told, aside, began } = journal.resumed > this.#limits.maxResumes ? await this.#ends.givenUp(work, journal) : await this.#ends.conducted(work, journal);
     // The answer of a turn that was taken up again is kept for the next answer of the session. Every other answer begins with what was kept.
     const notices = again ? [] : (record.notices ?? []);
     const earlier = again ? [] : [...notices, ...(runs?.news() ?? []).map((text) => ({ turnId: '', text, receiptIds: [] }))];
@@ -369,7 +356,7 @@ class Engine implements AgentRuntime {
     await journal.complete(traceData(whole.trace, sessionName(this.#crypto, tenantIdOf(scope), request.sessionId), this.#people.keyOf(scope, request.customer.id)));
     const { text, receiptIds } = ending.response;
     // Giving the session back is what ends the turn the ordinary way: only then is its question open.
-    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] }, ...(aside ? { aside } : {}) } : { ...(aside ? { aside } : {}),  told: notices.map((one) => one.turnId), ordinary }).catch(async (error: unknown) => {
+    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] }, ...(aside ? { aside } : {}) } : { ...(aside ? { aside } : {}),  told: notices.map((one) => one.turnId), ordinary, ...(began === undefined ? {} : { began }) }).catch(async (error: unknown) => {
       // The store reported an error for the last write. Whether the write took effect is read back: if it did, the turn ended the ordinary way and its
       // reply is the one to give. If that cannot be read, a confirmation is declined at the gateway, and the customer is told that the turn was interrupted.
       const now = await session.read().catch(() => undefined);

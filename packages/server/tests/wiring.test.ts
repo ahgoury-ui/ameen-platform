@@ -103,6 +103,12 @@ test('the operator\'s settings: a misspelled setting, a secret in place of a ref
   }
 });
 
+test('invoices are kept for a whole number of months from 12 to 360, and for good when nobody says', () => {
+  const read = (months: unknown) => parseOperatorSettings(JSON.stringify({ invoicesKeptMonths: months }), []).invoicesKeptMonths;
+  assert.deepEqual([read(undefined), read(12), read(360)], [undefined, 12, 360]);
+  for (const wrong of [11, 361, 12.5, '24', null]) assert.throws(() => read(wrong), /invoicesKeptMonths/, String(wrong));
+});
+
 test('the operator\'s settings: room for knowledge, and what nearness is worth for a model', () => {
   const read = (knowledge: unknown) => parseOperatorSettings(JSON.stringify({ knowledge }), []).knowledge;
   assert.deepEqual(read({ limits: { maxSources: 20 }, nearness: { 'embed-small': { none: 0.3, full: 0.7 } } }), { addresses: false, outbound: [], limits: { maxSources: 20 }, nearness: { 'embed-small': { none: 0.3, full: 0.7 } }, reading: {} });

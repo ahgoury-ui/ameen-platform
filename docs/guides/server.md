@@ -72,6 +72,8 @@ A JSON file. Unknown settings are refused. Secrets are references.
 
 `speech` names the providers that hear and speak for customers who talk, none by default ([Voice](voice.md)).
 
+`invoicesKeptMonths` says for how many months invoices are kept, 12 to 360; without it nothing removes one ([Usage and plans](usage-and-plans.md#invoices)).
+
 `consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
 
 `apiKeyPeppers` names up to four secrets of at least 32 bytes in base64url that are mixed into the hashes of API keys. The first is used for new keys and all of them to check: to change one, put the new one in front and take the old one out when no key made with it is left. Without any, a production start writes a warning.
@@ -106,6 +108,8 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 **Errors.** `{ error: { code, message, retryable } }`. A turn that ran answers 200, with `status` and perhaps an `error` in it. With `retryable`, send the same message with the same key again; respect `Retry-After`. `/openapi.json` lists the statuses of each request.
 
 **Limits.** Beside the limits per minute, a node works on `LIMIT_REQUESTS_IN_FLIGHT` requests at once, of which one tenant gets at most `LIMIT_TENANT_REQUESTS_IN_FLIGHT`; what is over gets 503. A customer who waits for a person asks every 4 to 15 seconds, and each question counts: with `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE` below about 30 they are held back. Customers who have not signed in share that number for each address, so many of them waiting behind one address hold each other back. A body must arrive within ten seconds, else 408.
+
+**A plan.** Where a tenant has one whose limit stops, a new request over it is answered with 200, `status: "refused"` and words for the customer, and `/v1/voice/listen` with 429. What is open already can be finished, and a person who is asked for and what is urgent go to people all the same ([Usage and plans](usage-and-plans.md)).
 
 **Failed sign-ins.** After 30 failed tokens in ten minutes from one address at one tenant, further failing tokens from there get 429 in place of 401 and are not recorded one by one. Callers with a valid token and callers without one are served as before; a valid token may wait briefly while others from its address are checked.
 

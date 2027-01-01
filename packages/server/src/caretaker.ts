@@ -21,6 +21,8 @@ export interface CaretakerOptions {
   readonly tendKnowledge: (scope: TenantScope) => Promise<void>;
   /** Counts what came in for the views of cost and quality. */
   readonly tendFigures: (scope: TenantScope) => Promise<void>;
+  /** Counts what every tenant used, closes months that are over and goes on with invoices: also of one that is out of service. */
+  readonly tendUsage: (stopped: () => boolean) => Promise<void>;
   readonly log: Log;
   readonly telemetry: Pick<TelemetryPort, 'gauge'>;
   /** Time between two rounds. Default 5 minutes. */
@@ -121,6 +123,7 @@ export function createCaretaker(options: CaretakerOptions): Caretaker {
       cursor = page.cursor;
     } while (cursor !== undefined && !stopped);
     if (!stopped) figure.settle(served);
+    if (!stopped) await options.tendUsage(() => stopped).catch((error: unknown) => log('error', 'usage.tend.failed', errorFields(error)));
     await options.tidy();
     return (now = { unfinishedWrites: unfinished, lateRequests: now.lateRequests + late });
   }

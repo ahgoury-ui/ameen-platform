@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Transport } from '@ameen/action-gateway';
 import { createWebChannel } from '@ameen/channels';
-import { ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type Clock, type PlatformConfig, type SigningServicePort } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type BillingPort, type Clock, type PlatformConfig, type SigningServicePort } from '@ameen/kernel';
 import type { HookModules } from '@ameen/packs';
 import { describeRoutes } from '@ameen/control-plane';
 import { createCaretaker, type Caretaker } from './caretaker.js';
@@ -58,6 +58,8 @@ export interface ServerOptions {
   readonly telemetry?: Pick<TelemetryOptions, 'timing' | 'write'>;
   /** A signing service outside the platform, in place of the keys of SIGNING_KEY_REF: whoever starts the server in a program of their own gives it. */
   readonly signing?: SigningServicePort;
+  /** Whatever sends invoices, in place of documents that a person takes: whoever starts the server in a program of their own gives it. */
+  readonly billing?: BillingPort;
   /** For tests: stands between the modules and the store, such as to let a write fail. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
   /** The operator's settings as a value, in place of their file. For tests and the demonstration: refused in production. */
@@ -91,6 +93,15 @@ const LAST_LINE_MS = 500;
 /** A request to a tenant's SIEM that is on its way gets so long to end. If it does not, its events are sent again. */
 const EXPORT_MS = 2000;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/** What the work gives, or `late` when it takes longer. The clock stops with the work: one that ran on would keep the process there after everything has ended. */
+async function within<T, L>(work: Promise<T>, ms: number, late: L): Promise<T | L> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<L>((resolve) => void (timer = setTimeout(resolve, ms, late)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 interface Parts {
   readonly config: PlatformConfig;
@@ -168,25 +179,25 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   listener.stopAccepting();
   const closed = new Promise<void>((resolve) => void http.close(() => resolve()));
   http.closeIdleConnections();
-  const ended = await Promise.race([Promise.all([listener.idle().then(() => modules.calls.settled()), jobs]).then(() => true), pause(graceMs).then(() => false)]);
+  const ended = await within(Promise.all([listener.idle().then(() => modules.calls.settled()), jobs]).then(() => true), graceMs, false);
   if (!ended) log('warn', 'server.stop.unfinished', { inFlight: listener.inFlight() });
   // Nobody waits any longer for a document that is still being read, and no process outlives this one.
   await Promise.all([modules.reader.close(), modules.pictureReader?.close()]);
   streams.endAll();
   http.closeIdleConnections();
   // Answers that were just written get a moment to leave; then the connections go.
-  await Promise.race([closed, pause(500)]);
+  await within(closed, 500, undefined);
   http.closeAllConnections();
   await closed;
-  await Promise.all([monitor.stop(), caretaker.stop(), Promise.race([exported, pause(EXPORT_MS)])]);
-  await Promise.race([modules.models.settled().then(() => modules.modelLife.settled()), pause(MODELS_MS)]);
-  const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000), Promise.race([modules.facts.settled().then(() => true), pause(5000).then(() => false)])])).every(Boolean);
+  await Promise.all([monitor.stop(), caretaker.stop(), within(Promise.resolve(exported), EXPORT_MS, undefined)]);
+  await within(modules.models.settled().then(() => modules.modelLife.settled()), MODELS_MS, undefined);
+  const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000), within(modules.facts.settled().then(() => true), 5000, false)])).every(Boolean);
   if (!written) log('error', 'server.records.unwritten', {});
   const { telemetry } = modules;
   const toldBy = performance.now() + TOLD_MS;
   const told = telemetry.flush(TOLD_MS);
   const shut = modules.store.platform.close(platformScope()).then(() => true, (error: unknown) => (log('error', 'store.close.failed', errorFields(error)), true));
-  if (!(await Promise.race([shut, pause(CLOSE_MS).then(() => false)]))) log('error', 'store.close.late', {});
+  if (!(await within(shut, CLOSE_MS, false))) log('error', 'store.close.late', {});
   log('info', 'server.stopped', { clean: ended });
   await told;
   await telemetry.close(Math.max(LAST_LINE_MS, toldBy - performance.now()));
@@ -218,7 +229,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}), ...(options.signing ? { signing: options.signing } : {}) }).catch(async (error: unknown) => {
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}), ...(options.signing ? { signing: options.signing } : {}), ...(options.billing ? { billing: options.billing } : {}) }).catch(async (error: unknown) => {
     await telemetry.close(LAST_LINE_MS);
     throw error;
   });
@@ -227,7 +238,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     await modules.mode.refresh();
     onStage('listener');
     const refusals = createRefusals(modules.refusals, clock);
-    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), tidyTenant: (scope) => modules.controlPlane.tidyTenant(scope), tendKnowledge: (scope) => modules.knowledge.tend(scope), tendFigures: (scope) => modules.controlPlane.tendFigures(scope), telemetry: telemetry.port, log });
+    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), tidyTenant: (scope) => modules.controlPlane.tidyTenant(scope), tendKnowledge: (scope) => modules.knowledge.tend(scope), tendFigures: (scope) => modules.controlPlane.tendFigures(scope), tendUsage: (stopped) => modules.controlPlane.tendUsage(stopped), telemetry: telemetry.port, log });
     const streams = createStreams();
     const listener = await listenerOf(modules, log, refusals, streams);
     const counters = (): Counters => countersOf(modules, refusals, caretaker);

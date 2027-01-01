@@ -120,7 +120,7 @@ test('of a provider that fails nothing it was given is in the log, and a certain
   const kept = { version: 1, value: { provider: 'near', minutesPerDay: 60, on: true, changedAt: '' } };
   const voice = createVoice({
     speakers: [{ name: 'near', inside: true, port }],
-    kv: { get: async () => kept, increment: counter() }, crypto: cryptoRegistry, clock: { now: () => 0 }, log: (...entry: unknown[]) => void logged.push(entry), requiredConsent: [], mayCallModel: async () => true, keys: { digest: async () => 'hmac-sha-256:x' },
+    kv: { get: async () => kept, increment: counter(), set: async () => 1 }, crypto: cryptoRegistry, clock: { now: () => 0 }, log: (...entry: unknown[]) => void logged.push(entry), requiredConsent: [], mayCallModel: async () => true, keys: { digest: async () => 'hmac-sha-256:x' }, ledger: { append: async () => undefined },
   } as unknown as VoiceDeps).forVisits({ sessions: { check: async () => undefined, agreed: async () => true }, localeOf: () => 'en', onLimit: () => undefined } as unknown as VoiceVisits);
   const visit = { scope: tenantScope('demo-shop'), address: '192.0.2.1', principal: { kind: 'customer', id: 'anonymous', authLevel: 'anonymous' } } as unknown as Visit;
   const body = { sessionId: `s_${'a'.repeat(43)}`, sound: Buffer.from(makeWave(tone(1))).toString('base64') };

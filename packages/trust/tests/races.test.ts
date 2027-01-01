@@ -130,6 +130,35 @@ test('the remembered checkpoint never goes back: of two processes the later chec
   }
 });
 
+test('an entry that is to be there once is written once: by two processes in every order, after a stop that nobody heard of, and beyond what one look reads', async () => {
+  const note = { ...entry(1), type: 'test.notice' };
+  const once = (f: Pick<Fixture, 'ledger'>, scope: Fixture['shop'], after: number) => f.ledger.appendOnce(scope, note, { after, isSame: ({ body }) => body['type'] === 'test.notice' });
+  const count = async (f: Fixture): Promise<number> => (await f.ledger.read(f.shop, { limit: 1000 })).records.filter(({ body }) => body['type'] === 'test.notice').length;
+  const make = async (): Promise<Fixture> => {
+    const f = await fixture();
+    await appendEntries(f, f.shop, 3);
+    return f;
+  };
+  const calls = await callsOf((f) => once(f, f.shop, 0), make);
+  assert.ok(calls >= 2, `${calls} calls`);
+  for (let at = 1; at <= calls; at += 1) {
+    const f = await make();
+    const other = await secondNode(f);
+    const ran = interleave(f.storage, at, async () => {
+      await appendEntries(other, f.shop, 1, 9);
+      assert.equal(await once(other, f.shop, 0), true);
+    });
+    const wrote = await once(f, f.shop, 0);
+    assert.deepEqual([ran(), await count(f), wrote], [true, 1, false], `before call ${at}`);
+    assert.equal((await f.ledger.verify(f.shop)).ok, true);
+  }
+  const long = await fixture({ checkpointEvery: 100 });
+  await once(long, long.shop, 0);
+  await appendEntries(long, long.shop, 1200);
+  assert.equal(await once(long, long.shop, 0), false);
+  assert.equal(await once(long, long.shop, 1), true, 'whoever knows of the first may write the next');
+});
+
 test('two processes that write turn by turn keep one chain and still write checkpoints', async () => {
   const f = await fixture({ checkpointEvery: 4 });
   const other = await secondNode(f, { checkpointEvery: 4 });

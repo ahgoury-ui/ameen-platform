@@ -17,6 +17,7 @@ import { Input } from './input.js';
 import { personDigest, tenantKinds } from './kinds.js';
 import { maskAnswer } from './mask.js';
 import { knowledgeKinds } from './knowledge/kinds.js';
+import { createTenantUsage } from './metering/usage.js';
 import { createPlatformKinds } from './platform/kinds.js';
 import { createTenants } from './platform/tenants.js';
 import { Download, type Route } from './route.js';
@@ -51,6 +52,8 @@ export interface ControlPlane {
   tidyTenant(scope: TenantScope): Promise<number>;
   /** Counts what came in for the views of cost and quality. Within the tenant's own context. */
   tendFigures(scope: TenantScope): Promise<void>;
+  /** Counts what every tenant used, closes months that are over, and goes on with invoices, until it is told to stop. Outside every tenant's flow. */
+  tendUsage(stopped?: () => boolean): Promise<void>;
   /** Serves one request, or throws: `not_found`, `forbidden`, `validation_failed` and what the modules throw. */
   handle(request: AdminRequest): Promise<JsonValue | Download>;
 }
@@ -68,11 +71,12 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
   const { identity, trust, clock } = deps;
   const tenants = createTenants(deps);
   const bundles = createBundles(deps);
-  const platformKinds = createPlatformKinds(deps, tenants, bundles);
+  const usage = createTenantUsage(deps, tenants);
+  const platformKinds = createPlatformKinds(deps, tenants, bundles, usage);
   const connecting = createConnecting(deps, bundles.parts);
   const figures = createFigures(deps);
   const effects = createEffects(deps);
-  const table = tableOf(deps, { tenants, bundles, platformKinds, connecting, figures, effects });
+  const table = tableOf(deps, { tenants, bundles, platformKinds, connecting, figures, effects, usage });
   const match = createMatcher(table);
 
   /** Reading what is held about people is itself on record, before it is shown. */
@@ -95,6 +99,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
     tidy: () => platformKinds.shelf.tidy(),
     tidyTenant: (scope: TenantScope) => connecting.publishing.tidy(scope),
     tendFigures: (scope: TenantScope) => figures.tend(scope),
+    tendUsage: (stopped?: () => boolean) => usage.tend(stopped),
     async handle(request: AdminRequest): Promise<JsonValue | Download> {
       const { level, method, path, scope, by } = request;
       // A customer, an API key and an agent have no business here, whatever roles they were given.
@@ -136,5 +141,10 @@ export { EFFECTS_NAMESPACE, type EffectState } from './effects/index.js';
 export type { Effect } from './effects/effect.js';
 export { fateOf } from './archive/groups.js';
 export { IMPORT_KIND } from './bundle/import.js';
+export { createMetering, type Metering, type MeteringDeps } from './metering/index.js';
+export { CLOSE_AFTER_MS, METERING } from './metering/meter.js';
+export { INVOICES, SENDING_MS, type Invoice } from './metering/invoices.js';
+export { FEATURES, linesOf, readPlan, usedOf, type Line, type Lines, type Plan, type PlanVersion } from './metering/plans.js';
+export { PLANS, PLAN_KIND, TENANT_PLAN } from './platform/plans.js';
 export { MODEL_ADVANCE } from './platform/models.js';
 export { LEDGER_RECOVER, QUIET_MS, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE } from './platform/kinds.js';

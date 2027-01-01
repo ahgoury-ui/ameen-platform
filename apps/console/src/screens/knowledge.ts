@@ -41,7 +41,7 @@ export const knowledgeScreens: readonly Screen[] = [{
       rowActions: [
         { id: 'read', method: 'GET', path: '/knowledge/sources/:id/text', title: 'a.readText', answer: 'passages', when: there },
         { id: 'read-used', method: 'GET', path: '/knowledge/sources/:id/text', title: 'a.readUsed', answer: 'passages', fixed: { version: 'active' }, when: ({ waits, inUse }) => waits === true && inUse === true },
-        { id: 'compare', method: 'POST', path: '/knowledge/sources/:id/figures', title: 'a.compare', hint: 'h.compare', first: TEXT, when: (row) => row['waits'] === true && figuresIn(row) > 0, fixed: { version: '$first.version' }, fields: [{ name: 'figures', label: 'l.figuresOpen', kind: 'figures' }], body: comparedOf },
+        { id: 'compare', method: 'POST', path: '/knowledge/sources/:id/figures', title: 'a.compareFigures', hint: 'h.compareFigures', first: TEXT, when: (row) => row['waits'] === true && figuresIn(row) > 0, fixed: { version: '$first.version' }, fields: [{ name: 'figures', label: 'l.figuresOpen', kind: 'figures' }], body: comparedOf },
         { id: 'use', method: 'POST', path: '/knowledge/sources/:id/changes', title: 'a.useSource', hint: 'h.useSource', first: TEXT, when: ({ waits, figuresOpen }) => waits === true && !(Number(figuresOpen) > 0), fields: [REASON] },
         { id: 'refresh', method: 'POST', path: '/knowledge/sources/:id/refresh', title: 'a.refresh', hint: 'h.refresh', when: fromPage },
         { id: 'next-file', method: 'POST', path: '/knowledge/sources', title: 'a.nextFile', hint: 'h.nextVersion', when: (row) => there(row) && !fromPage(row) && !withPictures(row), fixed: REPLACE, fields: [TITLE, FILE, LANGUAGE, LABELS, UNTIL], body: withFile },

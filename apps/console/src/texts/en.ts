@@ -8,12 +8,13 @@ import { enExport } from './en-export.js';
 import { enFigures } from './en-figures.js';
 import { enKnowledge } from './en-knowledge.js';
 import { enModels } from './en-models.js';
+import { enPlan } from './en-plan.js';
 import { enRules } from './en-rules.js';
 import { enSummary } from './en-summary.js';
 import { enWorkflows } from './en-workflows.js';
 
 export const en = {
-  ...enActions, ...enCases, ...enChannels, ...enConnect, ...enEvidence, ...enExport, ...enFigures, ...enKnowledge, ...enModels, ...enRules, ...enSummary, ...enWorkflows,
+  ...enActions, ...enCases, ...enChannels, ...enConnect, ...enEvidence, ...enExport, ...enFigures, ...enKnowledge, ...enModels, ...enPlan, ...enRules, ...enSummary, ...enWorkflows,
   'u.comma': ', ', 'u.console': 'Console', 'u.skip': 'Skip to the content', 'u.menu': 'Sections', 'u.signedInAs': 'Signed in as', 'u.signOut': 'Sign out', 'u.language': 'Language',
   'u.signIn': 'Sign in', 'u.signInWith': 'Sign in with', 'u.signInIntro': 'You are sent to the sign-in of your organisation and come back here.', 'u.signInFailed': 'The sign-in did not come to its end. Try again; if it happens again, ask whoever manages sign-in here.', 'u.signInStale': 'That sign-in page had already been used, for instance after going back in the browser, so nothing was done with it. Nobody is signed in here now. Start the sign-in again from this page.', 'u.noSignIn': 'No sign-in for staff has been set up at this address.', 'u.ended': 'Your sign-in has ended. Sign in again to go on.',
   'u.ofPlatform': 'Operator of the platform', 'u.readOnly': 'Read only', 'u.readOnlyNote': 'You can look at everything shown here and change nothing. What names a customer is masked.', 'u.nothingForYou': 'There is nothing here for your role. Ask whoever gives roles in your organisation.',
@@ -43,7 +44,7 @@ export const en = {
   'v.staff': 'staff', 'v.service': 'service', 'v.customer': 'customer', 'v.agent': 'agent', 'v.external_agent': 'external agent', 'v.provisioning': 'being prepared', 'v.suspended': 'suspended', 'v.deleted': 'being erased', 'v.demo': 'demonstration', 'v.live': 'live', 'v.started': 'started', 'v.approval': 'two people', 'v.bootstrap': 'the first one',
   'v.access': 'access', 'v.rectification': 'correction', 'v.erasure': 'erasure', 'v.portability': 'portability', 'v.answered': 'answered', 'v.needs_input': 'asked for a detail', 'v.needs_step_up': 'asked for a stronger sign-in', 'v.handed_off': 'handed to a person', 'v.with_person': 'a person has it', 'v.refused': 'refused', 'v.policy': 'by the rules', 'v.needs_confirmation': 'asked for a confirmation', 'v.ended': 'ended', 'v.abandoned': 'abandoned', 'v.served': 'served', 'v.yes': 'yes', 'v.no': 'no',
   'v.fast': 'direct', 'v.routed': 'one agent', 'v.planned': 'plan', 'v.confirmation': 'confirmation', 'v.none': 'none', 'v.verified': 'checked wording', 'v.template': 'from results', 'v.fallback': 'wording refused', 'v.static': 'fixed text',
-  'i.platformModels': 'Which models answer customers, and how a new one is brought in: examined, asked beside the one in service, tried on a few, and then for everybody.', 's.modelRoutes': 'Routes of this process', 's.modelLife': 'Models', 'h.modelLife': 'A new model that does worse takes itself back.', 'v.adopted': 'taken over', 'v.registered': 'named', 'v.checked': 'passed offline', 'v.shadow': 'beside', 'v.canary': 'on trial', 'v.promoted': 'in service', 'v.rolled_back': 'taken back', 'v.withdrawn': 'given up',
+  'i.platformModels': 'Which models answer customers, and how a new one is brought in: examined, asked beside the one in service, tried on a few, and then for everybody.', 's.modelRoutes': 'Routes of this process', 's.modelLife': 'Models', 'h.modelLife': 'A new model that does worse takes itself back.', 'v.adopted': 'taken over', 'v.registered': 'named', 'v.checked': 'passed offline', 'v.shadow': 'beside', 'v.canary': 'on trial', 'v.promoted': 'in service', 'v.rolled_back': 'taken back', 'v.stage_withdrawn': 'given up',
 } as const;
 
 export type TextKey = keyof typeof en;

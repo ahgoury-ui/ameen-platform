@@ -14,6 +14,7 @@ import {
   platformScope,
   systemClock,
   tenantIdOf,
+  type AuditEntry,
   type AuditLedgerPort,
   type Clock,
   type CryptoRegistry,
@@ -77,6 +78,12 @@ export interface LedgerPage {
 export interface AuditLedger extends AuditLedgerPort {
   /** Records after `afterSequence`, oldest first; at most `limit` (default 100, at most 1000). */
   read(scope: LedgerScope, options?: { readonly afterSequence?: number; readonly limit?: number }): Promise<LedgerPage>;
+  /**
+   * Writes an entry unless there is one like it already: whoever stopped before learning that it was
+   * written, and two servers in the same moment, leave one. Says whether it wrote.
+   * `after`: the last record of which the caller knows that it is none; what follows is read.
+   */
+  appendOnce(scope: LedgerScope, entry: AuditEntry, options: { readonly after: number; readonly isSame: (record: LedgerRecord) => boolean }): Promise<boolean>;
   /** Signs for everything written so far. */
   checkpoint(scope: LedgerScope): Promise<LedgerRecord>;
   /** Checks the stored ledger from its first retained record to its end, and against the checkpoint remembered beside it. */
@@ -154,6 +161,31 @@ async function writeEntry(writer: ChainWriter, to: Target, body: JsonObject): Pr
   return { sequence: record.sequence, hash: record.hash };
 }
 
+/** One like it is there already. */
+class Found extends Error {}
+
+/** Every record up to the end it would follow is looked at first, and the store takes it at that end only. When somebody else got in, what they wrote is looked at too. */
+async function writeOnce(writer: ChainWriter, to: Target, body: JsonObject, { after, isSame }: Parameters<AuditLedger['appendOnce']>[2]): Promise<boolean> {
+  let seen = after;
+  try {
+    await writer.append(to, [async ({ sequence }) => {
+      while (seen < sequence) {
+        const records = await readRecords(to.log, seen, 1000);
+        if (records.some(isSame)) throw new Found();
+        const last = records.at(-1)?.sequence;
+        // A checkpoint that is written together with this entry is not there yet.
+        if (last === undefined) break;
+        seen = last;
+      }
+      return { kind: 'entry', body };
+    }]);
+    return true;
+  } catch (error) {
+    if (error instanceof Found) return false;
+    throw error;
+  }
+}
+
 /** Both kinds of record for the platform's reserved id go to one chain: two chains in one stream would each find the other damaged. */
 const homeOf = (platformTenant: string | undefined) => (scope: LedgerScope): LedgerScope =>
   platformTenant !== undefined && !PlatformScope.is(scope) && tenantIdOf(scope) === platformTenant ? platformScope() : scope;
@@ -185,6 +217,7 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
   return Object.freeze<AuditLedger>({
     append: async (scope, entry) => appendEntry(home(scope) === scope ? tenantTarget(storage, scope) : target(scope), checkEntry(entry)),
     appendPlatform: async (scope, entry) => appendEntry(platformTarget(platformLog, scope), checkEntry(entry)),
+    appendOnce: async (scope, entry, once) => writeOnce(writer, target(scope), checkEntry(entry), once),
     writeReceipt: async (scope, body) => writeReceipt(receipts, scope, tenantIdOf(scope), body),
     getReceipt: async (scope, receiptId) => readReceipt(receipts, scope, checkText(receiptId, 'receipt id')),
     async read(scope, { afterSequence = 0, limit = 100 } = {}) {

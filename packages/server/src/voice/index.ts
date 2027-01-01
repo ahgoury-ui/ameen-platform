@@ -17,6 +17,7 @@ import type { Sessions } from '../sessions.js';
 import { createMinutes } from './minutes.js';
 import { VOICE_PASSES, createVoiceSettings, type VoiceSettings, type VoiceSettingsStore } from './settings.js';
 import { createProofs, type Proofs } from './proof.js';
+import { recordUsed } from './used.js';
 import { readWave } from './wav.js';
 
 /** One press is one sound, and no longer than this. */
@@ -48,6 +49,8 @@ export interface VoiceDeps {
   readonly keys: Pick<TenantKeysPort, 'digest'>;
   readonly consent: Trust['consent'];
   readonly requiredConsent: readonly string[];
+  /** Whether what the tenant agreed on is used up: then no new sound is heard. What was asked already is still spoken. */
+  readonly usedUp?: (scope: TenantScope) => Promise<boolean>;
   /** Whether a model may work for this tenant now. Hearing and speaking are models: in safe mode, while it is stopped and where it may have none, the answer is no. */
   readonly mayCallModel: (scope: TenantScope) => Promise<boolean>;
 }
@@ -180,10 +183,13 @@ class Speech implements VoiceApi {
     if (!wave) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 400, 'no_sound');
     if (wave.seconds > MOST_SECONDS + 1) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 413, 'sound_too_long');
     if (wave.silent) return { text: '' };
+    if (await this.#deps.usedUp?.(scope).catch(() => false)) throw new HttpError(ErrorCodes.RATE_LIMITED, 429, 'voice_used_up');
     await this.#minutes.take(scope, whoOf(visit), wave.seconds, minutesPerDay);
     const locale = this.#visits.localeOf(visit, asked);
     const { text, certainty: given } = await this.#told('hear', () => speaker.port.hear(scope, { sound: { type: 'audio/wav', bytes: sound }, locale }));
     const said = text.trim();
+    // Silence, and what nobody could make out, was no use to anybody.
+    if (said !== '') await recordUsed(this.#deps, scope, sessionId, { what: 'heard', seconds: wave.seconds, of: this.#deps.crypto.hash('sha-256', sound).value });
     const certainty = given === undefined || !speaker.port.features.certainty ? {} : { certainty: given };
     return { text: said, ...certainty, ...(said === '' ? {} : { proof: await this.#proofs.make(scope, { sessionId, text: said, ...certainty }) }), ...(saysGoOn(said) ? { means: 'go_on' } : {}) };
   }
@@ -220,7 +226,9 @@ class Speech implements VoiceApi {
     const text = parts[what.part];
     if (!answer || text === undefined) throw new PlatformError(ErrorCodes.NOT_FOUND, 'voice: there is nothing to say');
     const more = !whole && what.part < parts.length - 1 ? `\n${voiceWords('goOn', answer.locale)}` : '';
-    return { ...(await this.#sound(visit, ready, `${text}${more}`, answer.locale)), part: what.part, parts: parts.length, whole };
+    const sound = await this.#sound(visit, ready, `${text}${more}`, answer.locale);
+    await recordUsed(this.#deps, scope, sessionId, { what: 'spoken', seconds: text.length / LETTERS_PER_SECOND, of: `${what.turnId}\n${what.part}` });
+    return { ...sound, part: what.part, parts: parts.length, whole };
   }
 
   async #sound(visit: Visit, { speaker, minutesPerDay }: Ready, text: string, locale: string): Promise<JsonObject> {

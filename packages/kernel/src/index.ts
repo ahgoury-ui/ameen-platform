@@ -30,6 +30,7 @@ export type * from './ports/action.js';
 export type * from './ports/channel.js';
 export type * from './ports/outbound.js';
 export type * from './ports/speech.js';
+export type * from './ports/billing.js';
 export type * from './ports/turn.js';
 export type * from './ports/secrets.js';
 export type * from './ports/keys.js';

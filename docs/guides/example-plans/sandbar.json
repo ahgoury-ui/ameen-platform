@@ -1,0 +1,25 @@
+{
+  "id": "sandbar",
+  "title": {
+    "en": "Sandbar (example)",
+    "ar": "الشاطئ (مثال)"
+  },
+  "edition": "cloud",
+  "currency": "XTS",
+  "fee": "0",
+  "features": [],
+  "measures": {
+    "conversations": {
+      "included": 100,
+      "above": "stop"
+    },
+    "turns": {
+      "included": 1000,
+      "above": "stop"
+    },
+    "voiceMinutes": {
+      "included": 0,
+      "above": "stop"
+    }
+  }
+}

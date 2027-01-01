@@ -9,12 +9,13 @@ import { arExport } from './ar-export.js';
 import { arFigures } from './ar-figures.js';
 import { arKnowledge } from './ar-knowledge.js';
 import { arModels } from './ar-models.js';
+import { arPlan } from './ar-plan.js';
 import { arRules } from './ar-rules.js';
 import { arSummary } from './ar-summary.js';
 import { arWorkflows } from './ar-workflows.js';
 
 export const ar: Texts = {
-  ...arActions, ...arCases, ...arChannels, ...arConnect, ...arEvidence, ...arExport, ...arFigures, ...arKnowledge, ...arModels, ...arRules, ...arSummary, ...arWorkflows,
+  ...arActions, ...arCases, ...arChannels, ...arConnect, ...arEvidence, ...arExport, ...arFigures, ...arKnowledge, ...arModels, ...arPlan, ...arRules, ...arSummary, ...arWorkflows,
   'u.comma': '، ', 'u.console': 'لوحة الإدارة', 'u.skip': 'انتقل إلى المحتوى', 'u.menu': 'الأقسام', 'u.signedInAs': 'تم الدخول باسم', 'u.signOut': 'تسجيل الخروج', 'u.language': 'اللغة',
   'u.signIn': 'تسجيل الدخول', 'u.signInWith': 'الدخول عبر', 'u.signInIntro': 'تنتقل إلى صفحة الدخول الخاصة بمؤسستك ثم تعود إلى هنا.', 'u.signInFailed': 'لم يكتمل تسجيل الدخول. حاول مرة أخرى، وإن تكرر ذلك فاسأل المسؤول عن الدخول.', 'u.signInStale': 'صفحة الدخول تلك استُخدمت من قبل، كما يحدث بعد الرجوع في المتصفح، فلم يُنفَّذ بها شيء. لا أحد مسجَّل الدخول هنا الآن. ابدأ تسجيل الدخول من جديد من هذه الصفحة.', 'u.noSignIn': 'لم يُعدّ دخول للموظفين على هذا العنوان.', 'u.ended': 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
   'u.ofPlatform': 'مشغّل المنصة', 'u.readOnly': 'للاطلاع فقط', 'u.readOnlyNote': 'يمكنك الاطلاع على كل ما يظهر هنا ولا يمكنك تغيير شيء. وكل ما يدل على عميل محجوب.', 'u.nothingForYou': 'لا يوجد هنا ما يخص دورك. اسأل من يمنح الأدوار في مؤسستك.',
@@ -44,5 +45,5 @@ export const ar: Texts = {
   'v.staff': 'موظف', 'v.service': 'خدمة', 'v.customer': 'عميل', 'v.agent': 'وكيل', 'v.external_agent': 'وكيل خارجي', 'v.provisioning': 'قيد الإعداد', 'v.suspended': 'موقوف', 'v.deleted': 'قيد المحو', 'v.demo': 'تجريبي', 'v.live': 'فعلي', 'v.started': 'بدأ', 'v.approval': 'شخصان', 'v.bootstrap': 'المجموعة الأولى',
   'v.access': 'اطلاع', 'v.rectification': 'تصحيح', 'v.erasure': 'محو', 'v.portability': 'نقل', 'v.answered': 'أُجيب', 'v.needs_input': 'طُلبت معلومة', 'v.needs_step_up': 'طُلب دخول أقوى', 'v.handed_off': 'حُوِّل إلى موظف', 'v.with_person': 'لدى أحد الموظفين', 'v.refused': 'رُفض', 'v.policy': 'بحسب القواعد', 'v.needs_confirmation': 'طُلب تأكيد', 'v.ended': 'انتهى', 'v.abandoned': 'تُرك', 'v.served': 'خُدم', 'v.yes': 'نعم', 'v.no': 'لا',
   'v.fast': 'مباشر', 'v.routed': 'وكيل واحد', 'v.planned': 'خطة', 'v.confirmation': 'تأكيد', 'v.none': 'لا شيء', 'v.verified': 'صياغة مدققة', 'v.template': 'من النتائج', 'v.fallback': 'رُفضت الصياغة', 'v.static': 'نص ثابت',
-  'i.platformModels': 'أي النماذج يجيب العملاء، وكيف يُدخل نموذج جديد: يُختبر، ثم يُسأل إلى جانب النموذج العامل، ثم يُجرَّب مع عدد قليل، ثم للجميع.', 's.modelRoutes': 'مسارات هذه العملية', 's.modelLife': 'النماذج', 'h.modelLife': 'النموذج الجديد الأسوأ أداءً يُسحب تلقائيًا.', 'v.adopted': 'موروث', 'v.registered': 'مُسمّى', 'v.checked': 'اجتاز الاختبار', 'v.shadow': 'إلى الجانب', 'v.canary': 'قيد التجربة', 'v.promoted': 'في الخدمة', 'v.rolled_back': 'مسحوب', 'v.withdrawn': 'متروك',
+  'i.platformModels': 'أي النماذج يجيب العملاء، وكيف يُدخل نموذج جديد: يُختبر، ثم يُسأل إلى جانب النموذج العامل، ثم يُجرَّب مع عدد قليل، ثم للجميع.', 's.modelRoutes': 'مسارات هذه العملية', 's.modelLife': 'النماذج', 'h.modelLife': 'النموذج الجديد الأسوأ أداءً يُسحب تلقائيًا.', 'v.adopted': 'موروث', 'v.registered': 'مُسمّى', 'v.checked': 'اجتاز الاختبار', 'v.shadow': 'إلى الجانب', 'v.canary': 'قيد التجربة', 'v.promoted': 'في الخدمة', 'v.rolled_back': 'مسحوب', 'v.stage_withdrawn': 'متروك',
 };

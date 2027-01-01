@@ -27,6 +27,8 @@ export function shown(value: Json | undefined, show: Show, locale: string, texts
       return value === true ? texts['v.yes'] : texts['v.no'];
     case 'state':
       return stateOf(texts, compact(value));
+    case 'stage':
+      return stateOf(texts, Object.hasOwn(texts, `v.stage_${compact(value)}`) ? `stage_${compact(value)}` : compact(value));
     case 'waits':
       return texts[`w.${compact(value)}` as 'w.time'] ?? compact(value);
     case 'list':

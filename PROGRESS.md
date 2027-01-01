@@ -41,7 +41,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 |---|---|---|---|---|---|
 | WP17 | Rules, workflows, human handoff | Opus | Fable | done 2026-12-31: part A (rules editor, effect of a change), part B (workflows), part C (handoff) | |
 | WP18 | WhatsApp and voice | Opus | Fable | done: part A (WhatsApp), part B (voice in the browser, the telephone) | 2027-01-01 |
-| WP19 | Product surface | Opus | Fable | part A (usage, plans, limits, billing port) done 2027-01-01; part B (sign-up) being built on `wp-19b-sign-up`; part C (guides) not started | |
+| WP19 | Product surface | Opus | Fable | part A (usage, plans, limits, billing port) done 2027-01-01; part B (sign-up) done 2027-01-01; part C (guides) being written on `wp-19c-guides` | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
 
 ## Phase D — Frontier (built when a customer asks)
@@ -85,10 +85,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 17. **Before customers speak in the browser (WP18 part B)** (`docs/guides/voice.md`, "What you need later"): an account with a speech provider in the business's name with an agreement on personal data, or a server of your own; then a trial with voices of the people who call you, in English and Arabic. How surely something has to be heard (0.5 and 0.8) is our choice and not measured. Look at the prices, and at what the law asks of recording and of automated assistants.
 18. **Before customers call (WP18 part B)** (`docs/guides/telephone.md`): an account with a telephone provider in the business's name, a number, its key put where the secrets of the tenant lie, an agreement on personal data, and a look at what each country asks of automated and recorded calls. Then calls from real telephones in English and Arabic: nothing has been tried on a real line, neither the time between keys nor how surely words are heard. Decided on 2027-01-01: after WP19 a small adapter for Telnyx, where the owner has an account, and one real call with made-up customers.
 19. **Before anybody is charged (WP19 part A)** (`docs/guides/usage-and-plans.md`): your plans with your amounts after the first pilots (those in the repository are made up), who sends invoices and how (the platform makes them and hands them to a port; no payment company is connected), what tax and accounting law asks of them, how many months they are kept.
+20. **Before strangers sign up (WP19 part B)** (`docs/guides/trials.md`): a host of its own for the trials with a certificate for the names under it, a mail service that takes letters over HTTPS with its key where the platform's secrets lie, the days and limits you want, a privacy notice for the page, and two people to open it. One person closes it at once.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP19, part B — sign-up — done 2027-01-01
+
+- **Built:** a public page takes an address; the link in the letter makes a trial tenant with made-up data, and its first question is answered with nobody of the operator's involved. Off by default, two people open it, one closes it. Limits for an address, a network, a day and in all, asked before work. One rule on the server for what a trial may not do; no request of it leaves the platform. It ends by itself and is erased, a receipt without the address stays. Letters go through a port; the default writes them to a directory and is refused in production. `npm run start:sign-up` shows all of it without an account.
+- **Acceptance ("sign-up to first sandbox answer without staff involvement"):** `tools/tests/trial-way.test.ts` over HTTP for three packs in two languages, `tools/browser/trial.browser.ts` in a browser by keyboard.
+- **Decisions:** 0128. In the generic pack the Arabic question about opening hours is now answered by the connector, as the English one was.
+- **Review:** Fable, two rounds. Round 1: no way into another trial, tenant or the operator's side; 4 defects, one to be fixed before the merge (a denied word hid danger to somebody else, from a correction to part A at the start of this branch). GitHub found two lists without the new routes and a test that failed when a minute ended. Round 2 on `b92d9bd`: "fit to merge".
+- **Checks:** GitHub nine of nine jobs on `b92d9bd` (5,492 passed, 0 failed, 1 skipped, PostgreSQL included). On the laptop a full verify of the same commit: 5,090 tests and 79 browser tests passed, 0 failed (chart, clouds and PostgreSQL skipped there).
+- **Known limits:** in 0128: a proved address means only that somebody reads that mail; many networks can fill the places or the letters of a day; one single server with a clock less than three days ahead ends trials that much early; a restored backup brings ended trials back until they end again.
+- **Not tried:** a real mail service, the pages behind a real proxy, the Arabic before a native speaker.
 
 ### WP19, part A — usage, plans and limits — done 2027-01-01
 

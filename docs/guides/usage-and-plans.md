@@ -23,7 +23,9 @@ Not counted: what was refused, turned away or failed; the same message or sound 
 
 Near a limit (at 80 %, or where the plan says) and at it, the ledger gets the entries `metering.limit.near` and `metering.limit.reached`. They show under Audit, and go to your own security system if [Security events](security-export.md) is on.
 
-**When a limit is reached** the plan either charges for more, or takes no *new* request until the month is over. Then customers are told so in their language. They can still answer a question that is open, confirm or cancel, and go on with a person. When `callMinutes` is used up, no call is taken, and one that goes on ends with a sentence as soon as nothing is open in it. With several servers a few turns more than the limit can get through, for ten seconds at most, and a call can be over by the step that goes on.
+**When a limit is reached** the plan either charges for more, or takes no *new* request until the month is over. Then customers are told so in their language. They can still answer a question that is open, confirm or cancel, and go on with a person. When `callMinutes` is used up, a caller is told that only a person can be asked for, and any other new request ends the call as soon as nothing is open in it. With several servers a few turns more than the limit can get through, for ten seconds at most, and a call can be over by the step that goes on.
+
+**A person can always be asked for**, on every channel, also with a limit of 0; and so passes what is urgent: what your pack marks so, such as a stolen card, and danger in plain words. It goes to your [queue](control-plane.md#answering-customers) and counts as a turn, and nothing else of the message is answered. No model is asked: the rules of your pack have to know the words. Any other message is told how to say it. Without a queue the customer gets what they get without a plan: the action of your pack, with its questions. Only sound on the web is refused once `voiceMinutes` is used up, since somebody has to be paid to hear it; the customer writes instead. The ledger has `runtime.limit.passed` for each.
 
 **No plan touches** erasure and access requests, exports, the archive, the ledger, the switch that stops the assistant, sign-in, roles or approvals.
 
@@ -35,7 +37,7 @@ Export the ledger and its public keys as the guide [Trust](trust.md#verifying-an
 npm run verify:usage -- shop.jsonl --keys keys.json --ledger tenant/demo-shop --lines
 ```
 
-It verifies the ledger, counts every month again and compares it with what was stated. `--lines` prints the lines of each invoice, `--json` everything. Exit code 0: all of it is right; 1: something is not; 2: the check could not be made. Of a month whose records retention has removed it says *stated, not counted again*.
+It verifies the ledger, counts every month again and compares it with what was stated. `--lines` prints the lines of each invoice, `--json` everything. Exit code 0: all of it is right; 1: something is not; 2: the check could not be made. Of a month whose records retention has removed it says *stated, not counted again*. It says so of the month after as well when its figures cannot be explained without what was removed, for instance a turn of the last evening that was taken off the day after.
 
 ## For the operator
 
@@ -64,7 +66,8 @@ Every server knows within ten seconds. A channel that is on stays on when the ne
 One hour after a month is over the caretaker closes it and makes an invoice for each tenant with a plan. No amount is rounded, and there is no tax: both belong to the system that sends the invoice.
 
 - As delivered, an invoice is `ready` and **nothing is sent**. Take it with **Save as a file**, send it with your own system, and then say what became of it: `accepted`, `paid`, `refused` or `not_known`. One person may, with a reason, and it is on the platform's ledger.
-- A system that sends invoices can be put in its place: give `startServer` a `billing`, an implementation of `BillingPort` from the kernel. Before you use one, run `holdsThePort` in `tools/tests/billing-port.ts` over it. It has to keep one promise above all: the same id twice is one invoice. There is none for a payment company in this repository.
+- A system that sends invoices can be put in its place: give `startServer` a `billing`, an implementation of `BillingPort` from the kernel; each of its calls begins with the scope of the platform. Before you use one, run `holdsThePort` in `tools/tests/billing-port.ts` over it. It has to keep one promise above all: the same id twice is one invoice. There is none for a payment company in this repository.
+- What the system is given, what you save and what the platform's ledger keeps have the usage and the amounts, and nothing of what models cost you.
 - An invoice is looked up before it is sent again. `not_known` means that nobody can say; it is asked again every hour.
 - There is no field for a card. An account that looks like the number of a card is refused.
 
@@ -72,11 +75,29 @@ One hour after a month is over the caretaker closes it and makes an invoice for 
 
 **What models cost you** is shown beside it for the last closed month. It is your cost, not a price: no plan can name it, and it is not on the page of the tenant's plan. The tenant sees the same calls under Cost, beside its own budget, as before.
 
+### When a clock is wrong
+
+A closed month stays closed, so no single clock may close one. The servers keep a time together that moves with their rounds, and a clock more than **three days** ahead of it is not believed: no month is closed on it, no invoice is made or removed. **Time by which months are closed** shows both, the log has `usage.trouble` with `the clock of this server` in every round, and the platform's ledger has `metering.time.doubted`, once for a day of the kept time.
+
+- **The clock is wrong:** set it right. Nothing else is needed.
+- **The clock is right, and no server ran for more than three days:** press **Say which day it is** (`POST /platform/usage/time`). It is taken only when the server that answers has the same day itself. One person may, with a reason; the ledger has `metering.time.confirmed`.
+
+**If months were closed that are not over**, for instance because the very first round of a new platform ran with a wrong clock, everything now counts in one month far ahead, and a limit that stops turns customers away until then. No tool opens a month again. Two people of the operator repair it with what is there:
+
+1. Set the clock right and say which day it is.
+2. **Plans and invoices** shows for the tenant the month that is open. Give it a version of its plan **without `stop`** from that month on (two people, on the ledger of the tenant). Its customers are served again within ten seconds.
+3. Say of each invoice of a month that is not over that it is `refused`, with the reason. Your own billing system must not have it, or has to cancel it.
+4. Until the calendar has reached the open month, write down the figures of the tenant at each end of a month and bill the differences by hand.
+5. In that month give the plan you want from the next one on.
+
+What this cannot do: the closed months keep their figures, the open one holds the use of all the time until then, and its invoice has to be made good by hand. The check of an export stays right, because nothing signed is changed. What the server with the wrong clock itself wrote to a ledger has its date and counts in that month.
+
 ## When something does not work
 
 | You see | It means |
 |---|---|
 | `usage.trouble` in the log, with `limit of …` | the count of a tenant could not be read. Its customers are served meanwhile; decision 0127 says why |
+| `usage.trouble` with `the clock of this server` | its clock is more than three days ahead of the others: [When a clock is wrong](#when-a-clock-is-wrong) |
 | `usage.trouble` with `tenant …` or `invoice …` | the caretaker could not count, close or send, and tries again in its next round |
 | `voice.not_counted` | a sound could not be written to the ledger. It was free |
 | `call.time.not_recorded` | the time of a call could not be written. The next entry of the call has it; after its last one it is free |
@@ -90,6 +111,8 @@ One hour after a month is over the caretaker closes it and makes an invoice for 
 - Sound is counted on the web, and in a call its time. A voice note on WhatsApp is not heard at all as yet.
 - Silence in a call is counted until it ends the call. When the provider's message that a call is over comes late, at most five minutes are added; when it never comes, the last stretch is free.
 - A sign-in begins another conversation, in a call too.
+- A clock that is wrong by less than three days closes a month by as much too early. The first round of a new platform takes the clock as it is.
+- Whoever asks for a person in words that no rule of the pack knows is not understood at a limit: no model is asked. They are told which words to use.
 - What cannot be written to the ledger is free. A limit whose count cannot be read lets customers go on.
 - Records from before this version name no channel and no conversation.
 - No plan can change in the middle of a month, and there are no years, discounts or credits: that is for the system that sends invoices.

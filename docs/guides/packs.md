@@ -56,6 +56,8 @@ This is about the templates of a pack. To connect a system the pack does not kno
 
 Rules first, in order: a rule holds when every pattern in `all` matches and none in `none`. Then scoring: for agents, sub-agents and actions, the number of matching patterns times the weight. The runtime that does this is WP08.
 
+**What cannot wait.** Mark a rule with `"urgent": true` (format 3) when what it places must reach people also while the plan of the tenant takes nothing new: a theft, a card that has to be stopped. It changes nothing else about the rule. Danger in everyday words, such as a fire or somebody hurt, is known without a mark. A rule of a tenant's overlay cannot have it. Of the packs here the bank marks its rules for lost, blocked and disputed cards ([0127](../decisions/0127-what-is-counted-and-what-it-may-cost.md#a-limit)).
+
 **Patterns have a time budget.** Each has a cost, the most time it can need for one message. The limits are 5 ms for one pattern, 160 ms for the packs of a tenant together, and 6 ms for each overlay. Write a word, then one bounded gap: `how much .{0,25}(rate|price)`, `\d{1,9}`, `^\d+$`. Not taken: `\d+` or `.*x` without `^`, two wide repetitions side by side, and more than two `\p{…}` classes. [0033](../decisions/0033-patterns-from-packs-and-tenants.md) has the list and the measurements.
 
 The budget holds only when the runtime matches as it was counted: the text cut to `PATTERN_TEXT_CHARS` (2,000) characters, the flags `iu` and no others, one `test` or `exec`, one text for a message, each different pattern once, and compiled patterns kept. 0033 says this in full.

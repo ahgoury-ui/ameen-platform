@@ -118,3 +118,17 @@ test('the repair of the guide: where months were closed wrongly, a plan that tur
   assert.deepEqual(await months(at), closed);
   assert.equal((await at.recount()).ok, true);
 });
+
+test('a time that was kept from a wrong clock is set right by a person as well, and from then on the wrong clock is not believed', async () => {
+  const at = await office();
+  at.jumped = true;
+  at.time.now = WRONG;
+  await at.server().usage.tend();
+  at.time.now = JANUARY;
+  await at.turn('t-1');
+  const { time } = at.server().metering;
+  await time.confirm('2027-01-20', BY, 'the first server had a wrong clock');
+  at.time.now = WRONG;
+  await at.server().usage.tend();
+  assert.deepEqual([(await time.view()).kept, await months(at)], ['2027-01-20T10:00:00.000Z', []]);
+});

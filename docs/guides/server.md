@@ -109,7 +109,7 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 
 **Limits.** Beside the limits per minute, a node works on `LIMIT_REQUESTS_IN_FLIGHT` requests at once, of which one tenant gets at most `LIMIT_TENANT_REQUESTS_IN_FLIGHT`; what is over gets 503. A customer who waits for a person asks every 4 to 15 seconds, and each question counts: with `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE` below about 30 they are held back. Customers who have not signed in share that number for each address, so many of them waiting behind one address hold each other back. A body must arrive within ten seconds, else 408.
 
-**A plan.** Where a tenant has one whose limit stops, a new request over it is answered with 200, `status: "refused"` and words for the customer, and `/v1/voice/listen` with 429. What is open already can be finished ([Usage and plans](usage-and-plans.md)).
+**A plan.** Where a tenant has one whose limit stops, a new request over it is answered with 200, `status: "refused"` and words for the customer, and `/v1/voice/listen` with 429. What is open already can be finished, and a person who is asked for and what is urgent go to people all the same ([Usage and plans](usage-and-plans.md)).
 
 **Failed sign-ins.** After 30 failed tokens in ten minutes from one address at one tenant, further failing tokens from there get 429 in place of 401 and are not recorded one by one. Callers with a valid token and callers without one are served as before; a valid token may wait briefly while others from its address are checked.
 

@@ -1,0 +1,118 @@
+{
+  "actions": [
+    {
+      "id": "workshop.get_opening_hours",
+      "title": { "en": "Opening hours" },
+      "description": "When the workshop is open.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["open", "hours"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "workshop.get_safety_notice",
+      "title": { "en": "Is it safe to ride?" },
+      "description": "What the workshop says to anybody who asks whether a bicycle is safe to ride. It never says yes or no.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "workshop.get_repair",
+      "title": { "en": "State of a repair" },
+      "description": "How far a repair of the customer is.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The customer who signed in. Set by the gateway.", "bind": "customer.id" },
+        { "name": "repair", "type": "string", "required": true, "description": "The number of the repair.", "prompt": { "en": "What is the number of the repair?" }, "pattern": "^RP-[0-9]{4}$" }
+      ],
+      "slotHints": { "repair": { "patterns": [{ "pattern": "\\b(RP-[0-9]{4})\\b" }] } },
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/frameNumber", "strategy": "partial", "keepLast": 3 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["my repair", "repair ready"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "workshop.book_repair",
+      "title": { "en": "Book a repair" },
+      "description": "Books a day on which the customer brings the bicycle.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The customer who signed in. Set by the gateway.", "bind": "customer.id" },
+        { "name": "work", "type": "enum", "required": true, "values": ["brakes", "gears", "puncture"], "description": "What is to be repaired.", "prompt": { "en": "What is to be repaired: brakes, gears or a puncture?" } },
+        { "name": "day", "type": "date", "required": true, "description": "The day on which the bicycle is brought.", "prompt": { "en": "On which day would you like to bring it?" } }
+      ],
+      "slotHints": { "work": { "patterns": [{ "pattern": "\\bbrakes?\\b", "value": "brakes" }, { "pattern": "\\bgears?\\b", "value": "gears" }, { "pattern": "\\b(puncture|flat tyre)\\b", "value": "puncture" }] } },
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["book (a|the) repair"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "workshop.send_reminder",
+      "title": { "en": "Remind the customer" },
+      "description": "Sends the customer a reminder about a repair. It only tells them something.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The customer who signed in. Set by the gateway.", "bind": "customer.id" },
+        { "name": "repair", "type": "string", "required": true, "description": "The number of the repair.", "prompt": { "en": "What is the number of the repair?" }, "pattern": "^RP-[0-9]{4}$" }
+      ],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "notifies": true,
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "workshop.ask_for_person",
+      "title": { "en": "Speak to a person" },
+      "description": "Hands the conversation to a mechanic.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The customer who signed in. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "handsOver": "mechanics",
+      "routing": { "patterns": ["mechanic", "a person", "a human"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    }
+  ]
+}

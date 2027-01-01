@@ -94,11 +94,11 @@ const replying = (answer) => (request, response) => {
  * Opens the site. `settings` are what the server must be started with, `seed` makes the tenants once it runs.
  * @param {number} port
  * @param {Outside} [outside] for a server that is not on this machine: the consoles are then reached over TLS as well
- * @param {{ readonly whatsapp?: boolean, readonly calls?: boolean, readonly signUp?: boolean }} [more] `whatsapp`: with a telephone that writes to the tenants; `calls`: with one that calls them; `signUp`: with a page on which anybody makes a trial, and one that shows its letters; for a server on this machine that is given `environment`
+ * @param {{ readonly whatsapp?: boolean, readonly calls?: boolean, readonly signUp?: boolean, readonly packsOf?: Readonly<Record<string, string>> }} [more] `packsOf`: the demo tenants, each with its pack; `whatsapp`: with a telephone that writes to the tenants; `calls`: with one that calls them; `signUp`: with a page on which anybody makes a trial, and one that shows its letters; for a server on this machine that is given `environment`
  */
-export async function openDemoSite(port, outside, { whatsapp = false, calls = false, signUp = false } = {}) {
+export async function openDemoSite(port, outside, { whatsapp = false, calls = false, signUp = false, packsOf = DEMO_TENANTS } = {}) {
   const signIn = createDemoSignIn();
-  const tenants = /** @type {(keyof typeof DEMO_TENANTS)[]} */ (Object.keys(DEMO_TENANTS));
+  const tenants = Object.keys(packsOf);
   /** @type {ReturnType<typeof createStaffPages>} */
   let pages;
   /** @type {ReturnType<typeof createDemoWhatsApp> | undefined} */
@@ -147,9 +147,9 @@ export async function openDemoSite(port, outside, { whatsapp = false, calls = fa
     /** @param {Pick<import('@ameen/server').PlatformServer, 'modules' | 'address'>} server */
     async seed({ modules, address }) {
       api = address.port;
-      for (const tenant of tenants) {
-        const people = await seedDemoTenant(modules, { tenant, pack: DEMO_TENANTS[tenant], signIn: phones?.signIn ?? signIn, staff, origins: [url] });
-        await seedDemoKnowledge(modules, { tenant, pack: DEMO_TENANTS[tenant], people });
+      for (const [tenant, pack] of Object.entries(packsOf)) {
+        const people = await seedDemoTenant(modules, { tenant, pack, signIn: phones?.signIn ?? signIn, staff, origins: [url] });
+        await seedDemoKnowledge(modules, { tenant, pack, people });
       }
       for (const one of [phones, line]) await one?.open({ modules, address });
       await trials?.open(address.port, staff);

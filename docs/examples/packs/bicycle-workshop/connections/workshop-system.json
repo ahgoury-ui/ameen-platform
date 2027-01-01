@@ -1,0 +1,24 @@
+{
+  "id": "workshop-system",
+  "displayName": { "en": "Workshop system" },
+  "kind": "rest",
+  "description": "A starting point for a workshop that connects its own system over HTTP. Paths and names of fields are examples.",
+  "operations": {
+    "getRepair": { "method": "GET", "path": "/customers/{customerId}/repairs/{repair}" },
+    "bookRepair": { "method": "POST", "path": "/customers/{customerId}/repairs" }
+  },
+  "bindings": [
+    {
+      "actionId": "workshop.get_repair",
+      "operation": "getRepair",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/repair", "from": "/repair" }],
+      "resultMapping": [{ "to": "/repair", "from": "/number" }, { "to": "/state", "from": "/state" }, { "to": "/frameNumber", "from": "/frame_no" }]
+    },
+    {
+      "actionId": "workshop.book_repair",
+      "operation": "bookRepair",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/body/work", "from": "/work" }, { "to": "/body/day", "from": "/day" }],
+      "resultMapping": [{ "to": "/status", "from": "/status" }, { "to": "/repair", "from": "/number" }]
+    }
+  ]
+}

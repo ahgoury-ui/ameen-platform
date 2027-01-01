@@ -1,7 +1,7 @@
 /**
  * Starts the server with the configuration of the environment (docs/guides/server.md).
  * Usage: node tools/serve.mjs [--demo [--site-port <port>] [--pictures <directory>] [--whatsapp] [--call] [--sign-up]]
- * --demo makes the four demo tenants at <tenant>.localhost and serves a small site that embeds the widget
+ * --demo makes the demo tenants of the packs in PACKS_DIR at <tenant>.localhost and serves a small site that embeds the widget
  * and signs made-up staff in to the consoles. It has operator's settings of its own, so SETTINGS_PATH is not taken with it.
  * --pictures has the demo read pictures too, with the files `npm run models:fetch` put into that directory.
  * --whatsapp adds a telephone to each tenant of the demo, which writes to it as WhatsApp would, without an account (docs/guides/whatsapp.md).
@@ -35,7 +35,8 @@ const { PACK_HOOKS } = await import(hooks);
 clearTimeout(loading);
 
 // The site is there first: the operator's settings name it as the sign-in of the demo's staff.
-const demo = values.demo ? await (await import('./lib/demo-site.mjs')).openDemoSite(Number(values['site-port']), undefined, { whatsapp: values.whatsapp, calls: values.call, signUp: values['sign-up'] }) : undefined;
+const packsOf = values.demo ? (await import('./lib/demo.mjs')).demoTenantsIn(process.env['PACKS_DIR'] || './packs') : undefined;
+const demo = packsOf ? await (await import('./lib/demo-site.mjs')).openDemoSite(Number(values['site-port']), undefined, { whatsapp: values.whatsapp, calls: values.call, signUp: values['sign-up'], packsOf }) : undefined;
 
 await runServer({
   config,

@@ -1,0 +1,13 @@
+{
+  "fixtures": {
+    "workshop.get_opening_hours": { "default": { "days": [{ "day": "Tuesday to Friday", "open": "10:00", "close": "18:00" }, { "day": "Saturday", "open": "09:00", "close": "13:00" }] } },
+    "workshop.get_safety_notice": { "default": { "notice": "Nobody here can tell you that without seeing it. Please do not ride it before a mechanic has looked at it." } },
+    "workshop.get_repair": {
+      "default": { "repair": "RP-1001", "state": "waiting for a part", "frameNumber": "WX55501234" },
+      "cases": [{ "when": { "repair": "RP-1002" }, "result": { "repair": "RP-1002", "state": "ready to collect", "frameNumber": "WX55509876" } }]
+    },
+    "workshop.book_repair": { "default": { "status": "booked", "repair": "RP-1003" } },
+    "workshop.send_reminder": { "default": { "status": "sent" } },
+    "workshop.ask_for_person": { "default": { "status": "queued" } }
+  }
+}

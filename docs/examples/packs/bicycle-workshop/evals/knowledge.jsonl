@@ -1,0 +1,3 @@
+{"id":"k-01","query":"How long is the guarantee on a repair?","locale":"en","finds":{"source":"guarantee","contains":"six months"}}
+{"id":"k-02","query":"What does it cost to borrow a bike?","locale":"en","finds":{"source":"courtesy","contains":"5 EUR"}}
+{"id":"k-03","query":"Do you sell helmets?","locale":"en","nothing":true}

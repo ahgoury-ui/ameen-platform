@@ -3,6 +3,8 @@
  * operator would, with a sign-in anybody can use. For demonstrations, the end-to-end script and
  * tests. It refuses a server in production, and nothing under packages/ knows of it.
  */
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { BINDING_KIND, CONNECTOR_KIND } from '@ameen/action-gateway';
 import { cryptoRegistry, platformScope, tenantScope, withTenant } from '@ameen/kernel';
 
@@ -11,6 +13,32 @@ import { cryptoRegistry, platformScope, tenantScope, withTenant } from '@ameen/k
 
 /** The pack of each demo tenant. The clinic runs on the general pack until it has one of its own. */
 export const DEMO_TENANTS = Object.freeze({ 'demo-bank': 'bank', 'demo-hotel': 'hospitality', 'demo-shop': 'generic', 'demo-clinic': 'generic' });
+
+const DEMO_ID = /^demo-[a-z0-9][a-z0-9-]{0,40}$/;
+
+/**
+ * The demo tenants of a directory of packs, each with its pack: those above whose pack is there, and
+ * those that a pack names itself (`demoTenants` in its `pack.json`). What a pack names is its own, so
+ * the clinic above goes to a pack that names it.
+ * @param {string} directory
+ * @returns {Readonly<Record<string, string>>}
+ */
+export function demoTenantsIn(directory) {
+  const ids = readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.isDirectory() && existsSync(join(directory, entry.name, 'pack.json'))).map(({ name }) => name).sort();
+  /** @type {Record<string, string>} */
+  const named = {};
+  const packs = new Set();
+  for (const name of ids) {
+    const { id, demoTenants = [] } = JSON.parse(readFileSync(join(directory, name, 'pack.json'), 'utf8'));
+    packs.add(id);
+    for (const tenant of demoTenants) {
+      if (typeof tenant !== 'string' || !DEMO_ID.test(tenant)) throw new Error(`packs/${name}/pack.json: a demo tenant is named demo-<name>, and ${String(tenant).slice(0, 64)} is not`);
+      if (Object.hasOwn(named, tenant) && named[tenant] !== id) throw new Error(`${tenant} is the demo tenant of both ${named[tenant]} and ${id}`);
+      named[tenant] = id;
+    }
+  }
+  return Object.freeze({ ...Object.fromEntries(Object.entries(DEMO_TENANTS).filter(([, pack]) => packs.has(pack))), ...named });
+}
 
 const AUDIENCE = 'ameen-demo';
 /** @param {string} tenant */
@@ -89,7 +117,7 @@ export async function seedDemoTenant(modules, { tenant: id, pack: packId, signIn
   const known = await store.platform.tenants.get(platformScope(), scope.tenantId);
   if (!known) {
     const at = new Date().toISOString();
-    await store.platform.tenants.put(platformScope(), { id: scope.tenantId, displayName: id, mode: 'demo', status: 'active', residency: { restrict: false, home: 'local', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en', 'ar'], packIds: [packId], privacy: { anonymiseModelInput: true }, createdAt: at, updatedAt: at, ...changes });
+    await store.platform.tenants.put(platformScope(), { id: scope.tenantId, displayName: id, mode: 'demo', status: 'active', residency: { restrict: false, home: 'local', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: pack.content.manifest.defaultLocale, locales: [...pack.content.manifest.locales], packIds: [packId], privacy: { anonymiseModelInput: true }, createdAt: at, updatedAt: at, ...changes });
     for (const person of [alice, bob]) await identity.roles.assign(scope, { subject: { kind: 'staff', id: person.id }, roles: person.roles, by: admin });
     const rules = /** @type {import('@ameen/policy').RuleSet | undefined} */ (/** @type {unknown} */ (pack.content.rules));
     if (rules) {

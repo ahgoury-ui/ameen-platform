@@ -1,0 +1,22 @@
+{
+  "rules": [
+    {
+      "id": "person",
+      "reason": "A person was asked for. Nothing comes before that.",
+      "all": ["\\b(speak|talk) (to|with) (someone|somebody|a person|a human|a mechanic)\\b"],
+      "agent": "workshop",
+      "subAgent": "people",
+      "action": "workshop.ask_for_person",
+      "locked": true
+    },
+    {
+      "id": "state-of-a-repair",
+      "reason": "A message that names a repair is about that repair.",
+      "all": ["\\bRP-[0-9]{4}\\b"],
+      "none": ["\\bremind\\b"],
+      "agent": "workshop",
+      "subAgent": "repairs",
+      "action": "workshop.get_repair"
+    }
+  ]
+}

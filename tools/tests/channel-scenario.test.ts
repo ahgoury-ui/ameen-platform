@@ -1,7 +1,7 @@
 /** The same conversation on every channel: the web, WhatsApp, the voice and the telephone. The figures, the questions and the actions are those of the governed turns and of nobody else. Decisions 0124, 0125 and 0126. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { callTalker, callWorld } from './call-kit.js';
+import { callTalker, callWorld, lineTest } from './call-kit.js';
 import { assertSame, compact, scenario, webTalker, type Heard, type Talker } from './channel-scenario.js';
 import { worldOf } from './server-helpers.js';
 import { turnOn, voiceTalker } from './voice-kit.js';
@@ -24,7 +24,7 @@ test('the same script spoken: the same words, figures and choices, and the same 
   assertSame(await scenario(speaker), await scenario(await webTalker(t)));
 });
 
-test('the same script on the telephone: the same words and figures, the same questions, and the same receipts', async (t) => {
+lineTest('the same script on the telephone: the same words and figures, the same questions, and the same receipts', async (t, callWorld) => {
   const world = await callWorld(t);
   assertSame(await scenario(callTalker(world, await world.signedIn('cust-1'))), await scenario(await webTalker(t)));
 });

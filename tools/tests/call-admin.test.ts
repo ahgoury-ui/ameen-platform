@@ -4,8 +4,11 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fateOf } from '@ameen/control-plane';
 import { withTenant } from '@ameen/kernel';
+import { callWords } from '@ameen/channels';
+import { actionsOf } from '../lib/call-simulator-telnyx.mjs';
+import { createCallSimulator } from '../lib/call-simulator.mjs';
 import { demoStaff } from '../lib/demo.mjs';
-import { SETTINGS, SHOP, callWorld, scope } from './call-kit.js';
+import { NUMBER, SECRET, SETTINGS, SHOP, callWorld, said, scope } from './call-kit.js';
 
 test('nobody can call until two people decided it, on exactly the words that say what passes through the provider; one turns it off at once', async (t) => {
   const world = await callWorld(t, { off: true });
@@ -54,9 +57,51 @@ test('nobody can call until two people decided it, on exactly the words that say
   });
 });
 
+test('the provider is part of what two people decide, each on the words of that one; what was set before there were two is Vonage\'s and goes on; with another provider the first is believed no longer', async (t) => {
+  const world = await callWorld(t, { form: 'telnyx', off: true });
+  const { ok, ask, ledger, simulator, server, settings } = world;
+  const { calls, policy: { approvals }, store } = server.modules;
+  const { publicKey } = settings as { publicKey: string };
+  // As it was written before a provider was named.
+  await store.storage.kv.set(scope, 'server.calls.settings', 'settings', { ...SETTINGS, on: true, changedAt: '2026-12-31T00:00:00.000Z' });
+  const before = await ok(SHOP, 'demo-admin', '/calls');
+  assert.deepEqual([before.on, before.provider, before.settings, before.passes], [true, 'vonage', SETTINGS, before.passesBy.vonage]);
+  const vonage = createCallSimulator({ secret: SECRET, number: NUMBER, ask: simulator.ask });
+  assert.ok((await vonage.call().dial()).length > 0);
+  assert.deepEqual(await simulator.call().dial().then(said), callWords('cut', 'en'), 'who is not the provider of this tenant is not believed');
+
+  for (const who of ['Telnyx', 'Google']) for (const language of ['en', 'ar']) assert.ok(before.passesBy.telnyx[language].includes(who), `${who} is named in ${language}`);
+  const status = async (body: object): Promise<number> => (await ask(SHOP, 'demo-admin', '/calls/changes', { method: 'POST', body: { version: before.version, reason: 'another line', ...body } })).status;
+  const wrong: Readonly<Record<string, object>> = {
+    'a provider nobody knows': { ...settings, provider: 'somebody' }, 'no key': { ...settings, publicKey: undefined }, 'an API key in place of the public one': { ...settings, publicKey: 'KEY0000-not-a-public-key' },
+    'the way of the other one': { ...SETTINGS, provider: 'telnyx' }, 'both ways at once': { ...settings, signatureSecretRef: SETTINGS.signatureSecretRef }, 'a key for the other one': { ...SETTINGS, publicKey }, 'nothing by which it is known': { number: NUMBER, minutesPerDay: 1 },
+  };
+  for (const [what, body] of Object.entries(wrong)) assert.equal(await status(body), 400, what);
+  const maker = demoStaff('demo-admin', SHOP, ['tenant_admin']) as never;
+  for (const [wanted, words] of [[settings, calls.passesBy.vonage], [SETTINGS, calls.passesBy.telnyx]] as const) await withTenant(world.tenant, () => assert.rejects(approvals.submit(scope, { kind: 'channel.calls.set', payload: { settings: { ...wanted }, replaces: before.version, passes: { ...words } }, reason: 'x', maker }), { code: 'validation_failed' }));
+
+  const { change } = await ok(SHOP, 'demo-admin', '/calls/changes', { body: { ...settings, version: before.version, reason: 'another line' } });
+  const { content } = await ok(SHOP, 'demo-privacy', `/changes/${change.id}`);
+  assert.deepEqual(content.wanted, { ...settings, passes: before.passesBy.telnyx });
+  await world.decide(SHOP, 'demo-admin', 'demo-privacy', change.id);
+  assert.deepEqual((await ledger(SHOP, 'call.channel.configured')).at(-1)?.data, { on: true, changeId: change.id, settings });
+  const now = await ok(SHOP, 'demo-admin', '/calls');
+  assert.deepEqual([now.provider, now.settings, now.passes], ['telnyx', settings, now.passesBy.telnyx]);
+  assert.match(said(await simulator.call().dial()), /automated assistant/);
+  assert.deepEqual(await vonage.call().dial(), []);
+  assert.deepEqual(await ok(SHOP, 'demo-security', '/calls/off', { body: { reason: 'the test is over' } }), { wasOn: true });
+  assert.equal(said(await simulator.call().dial()), callWords('cut', 'en'));
+});
+
 test('the archive of a tenant takes the setting and no call, and the list of personal data names every place of a call', () => {
   const list = readFileSync(new URL('../../docs/decisions/0113-where-personal-data-is.md', import.meta.url), 'utf8');
   assert.equal(fateOf('server.calls.settings').to, 'data');
   for (const place of ['server.calls', 'server.calls.codes', 'server.calls.linked']) assert.notEqual(fateOf(place).to, 'data', place);
   for (const place of ['server.calls', 'server.calls.codes', 'server.calls.linked', 'server.calls.settings']) assert.ok(list.includes(`\`${place}\``), place);
+});
+
+test('what the guide gives the owner for when nobody can be reached is a document of Telnyx, and says what a call says that is cut off, in both languages', () => {
+  const guide = readFileSync(new URL('../../docs/guides/telephone.md', import.meta.url), 'utf8');
+  const document = /```xml\n(.+)\n```/.exec(guide)?.[1] ?? '';
+  assert.deepEqual(actionsOf(document).map(({ text }) => text).filter(Boolean), [callWords('cut', 'en'), callWords('cut', 'ar')]);
 });

@@ -18,7 +18,7 @@ function signed(body: Uint8Array, { claims = {}, head = { alg: 'HS256', typ: 'JW
 const BODY = bytes({ conversation_uuid: 'CON-11111111', to: '97145550100', from: '971500000001', dtmf: { digits: '1' } });
 
 test('a request is believed when the provider signed these very bytes, just now, and by nothing less', () => {
-  const check = (authorization: string | undefined, body = BODY, secret = SECRET): void => line.check({ secret, bytes: body, authorization, now: NOW });
+  const check = (authorization: string | undefined, body = BODY, secret = SECRET): void => line.check({ key: secret, bytes: body, headers: { authorization }, now: NOW });
   check(signed(BODY));
   const refused: Readonly<Record<string, readonly [reason: string, authorization: string | undefined, body?: Uint8Array, secret?: string]>> = {
     'no header': ['no_signature', undefined],

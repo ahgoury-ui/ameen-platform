@@ -1,9 +1,10 @@
 /**
- * Whether a tenant can be called: which number is theirs, where the provider's signing secret
- * lies, and how many minutes a day are taken. Two people turn it on, because what callers say then
- * passes through that provider. One person turns it off, at once. Decision 0126.
+ * Whether a tenant can be called: which number is theirs, at which provider, how its requests are
+ * known, and how many minutes a day are taken. Two people turn it on, because what callers say then
+ * passes through that provider. One person turns it off, at once. Decisions 0126 and 0130.
  */
 import { ErrorCodes, PlatformError, isoTimestamp, type ActorRef, type AuditLedgerPort, type Clock, type JsonObject, type KeyValueStore, type LocalizedText, type TenantScope } from '@ameen/kernel';
+import { TELNYX_KEY } from '@ameen/channels';
 import type { Secrets } from '@ameen/model-gateway';
 
 export const CALLS_NAMESPACE = 'server.calls.settings';
@@ -16,18 +17,30 @@ export const CALLS_PASSES: LocalizedText = Object.freeze({
   ar: 'يمكن للعملاء الاتصال بالمساعد على الرقم المذكور هنا. يسمع مزوّد هذا الخط المكالمة كاملة، ويحوّل ما يُقال إلى نص، وينطق الإجابات بكل ما فيها، ويعرف رقم المتصل. ويحتفظ بذلك كله وفق شروطه. الاتفاق على ما إذا كان يحتفظ بالصوت أو النص أو يتدرب عليهما أمر بينكم وبينه. لا تحتفظ المنصة بأي صوت ولا بالرقم. يُحفظ نص ما قيل مثل أي رسالة مكتوبة. يُبلَّغ كل متصل في البداية بذلك وبأن آلة تجيبه، وعليه أن يوافق بالضغط على مفتاح، ولا يُحوَّل شيء إلى نص قبل ذلك. لا تعرف المنصة من المتصل إلى أن يُدخل أرقاماً من موقعكم. لا تُحوَّل المكالمات إلى موظف.',
 });
 
-export interface CallSettings {
+/** The same, where the line is Telnyx's. Who hears and who speaks are named: `packages/channels/src/call/telnyx.ts` says so to the provider. */
+const TELNYX_PASSES: LocalizedText = Object.freeze({
+  en: 'Customers can call the assistant on the number named here. The provider of that telephone line is Telnyx. Telnyx hears the whole call, speaks the answers with everything in them, and knows the number of the caller. To make text of what is said, it passes the sound on to Google. Both keep what they get under their own terms. Whether they keep sound or text, and train with them, is for you to agree with Telnyx. The platform keeps no sound and not the number. The text of what was said is kept like a written message. At the beginning each caller is told that a machine answers and that the telephone provider makes text of what they say, and has to agree by pressing a key; before that nothing is made into text. A caller is nobody the platform knows until they key in digits from your site. Calls are not put through to a person.',
+  ar: 'يمكن للعملاء الاتصال بالمساعد على الرقم المذكور هنا. مزوّد هذا الخط هو Telnyx. يسمع Telnyx المكالمة كاملة، وينطق الإجابات بكل ما فيها، ويعرف رقم المتصل. ولتحويل ما يُقال إلى نص، يمرّر الصوت إلى Google. ويحتفظ كل منهما بما يصله وفق شروطه. الاتفاق على ما إذا كانا يحتفظان بالصوت أو النص أو يتدربان عليهما أمر بينكم وبين Telnyx. لا تحتفظ المنصة بأي صوت ولا بالرقم. يُحفظ نص ما قيل مثل أي رسالة مكتوبة. يُبلَّغ كل متصل في البداية بأن آلة تجيبه وبأن مزوّد الهاتف يحوّل ما يقوله إلى نص، وعليه أن يوافق بالضغط على مفتاح، ولا يُحوَّل شيء إلى نص قبل ذلك. لا تعرف المنصة من المتصل إلى أن يُدخل أرقاماً من موقعكم. لا تُحوَّل المكالمات إلى موظف.',
+});
+
+/** By the provider. A setting that names none is Vonage's: so they were written before there was another. */
+export const CALLS_PASSES_BY: Readonly<Record<CallProvider, LocalizedText>> = Object.freeze({ vonage: CALLS_PASSES, telnyx: TELNYX_PASSES });
+export type CallProvider = 'vonage' | 'telnyx';
+export const providerOf = ({ provider }: { readonly provider?: 'telnyx' }): CallProvider => provider ?? 'vonage';
+
+interface Shared {
   /** The number that is called, with the code of its country, in digits. */
   readonly number: string;
-  /** Where the secret lies with which the provider signs. */
-  readonly signatureSecretRef: string;
   /** How long all calls of a day may take together. */
   readonly minutesPerDay: number;
 }
-interface Kept extends CallSettings {
-  readonly on: boolean;
-  readonly changedAt: string;
-}
+export type CallSettings = Shared & (
+  /** Vonage. Where the secret lies with which the provider signs. */
+  | { readonly provider?: never; readonly signatureSecretRef: string }
+  /** The key with which a signature of this account is checked. It is public, so it stands here itself. */
+  | { readonly provider: 'telnyx'; readonly publicKey: string }
+);
+type Kept = CallSettings & { readonly on: boolean; readonly changedAt: string };
 
 export interface CallSettingsStore {
   view(scope: TenantScope): Promise<{ readonly on: boolean; readonly settings: CallSettings | null; readonly version: number }>;
@@ -47,16 +60,26 @@ export interface CallSettingsDeps {
 }
 
 const invalid = (what: string): PlatformError => new PlatformError(ErrorCodes.VALIDATION_FAILED, `telephone: ${what}`);
-const plain = ({ number, signatureSecretRef, minutesPerDay }: CallSettings): CallSettings => ({ number, signatureSecretRef, minutesPerDay });
+const plain = (kept: CallSettings): CallSettings => {
+  const { number, minutesPerDay } = kept;
+  return kept.provider === 'telnyx' ? { provider: kept.provider, number, publicKey: kept.publicKey, minutesPerDay } : { number, signatureSecretRef: kept.signatureSecretRef, minutesPerDay };
+};
 
 function checkSettings(secrets: CallSettingsDeps['secrets'], scope: TenantScope, value: unknown): CallSettings {
-  const given = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
-  if (Object.keys(given).sort().join() !== 'minutesPerDay,number,signatureSecretRef') throw invalid('number, signatureSecretRef and minutesPerDay are set, and nothing else');
-  const { number, signatureSecretRef: ref, minutesPerDay } = given;
+  const { provider = 'vonage', ...given } = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  if (provider !== 'vonage' && provider !== 'telnyx') throw invalid('provider is vonage or telnyx');
+  const known = provider === 'telnyx' ? 'publicKey' : 'signatureSecretRef';
+  if (Object.keys(given).sort().join() !== ['minutesPerDay', 'number', known].join()) throw invalid(`number, ${known} and minutesPerDay are set for ${provider}, and nothing else`);
+  const { number, signatureSecretRef: ref, publicKey, minutesPerDay } = given;
   if (typeof number !== 'string' || !/^[1-9]\d{4,14}$/.test(number)) throw invalid('number is written with the code of its country, in digits only');
-  if (typeof ref !== 'string' || !/^[^:\s]+:./.test(ref) || !secrets.mayUse(scope, ref)) throw invalid('signatureSecretRef is not where the credentials of this tenant lie');
   if (!Number.isSafeInteger(minutesPerDay) || (minutesPerDay as number) < 1 || (minutesPerDay as number) > MOST_MINUTES) throw invalid(`minutesPerDay is a whole number from 1 to ${MOST_MINUTES}`);
-  return { number, signatureSecretRef: ref, minutesPerDay: minutesPerDay as number };
+  const shared = { number, minutesPerDay: minutesPerDay as number };
+  if (provider === 'telnyx') {
+    if (typeof publicKey !== 'string' || !TELNYX_KEY.test(publicKey)) throw invalid('publicKey is the public key of the account at the provider: 32 bytes in Base64, as its portal shows it');
+    return { provider, ...shared, publicKey };
+  }
+  if (typeof ref !== 'string' || !/^[^:\s]+:./.test(ref) || !secrets.mayUse(scope, ref)) throw invalid('signatureSecretRef is not where the credentials of this tenant lie');
+  return { ...shared, signatureSecretRef: ref };
 }
 
 export function createCallSettings({ kv, ledger, secrets, clock }: CallSettingsDeps): CallSettingsStore {

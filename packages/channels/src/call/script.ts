@@ -22,14 +22,20 @@ export type Caught =
   | { readonly kind: 'nothing' }
   | { readonly kind: 'lost' };
 
+/** The names of the headers a signature may come in, as they came. */
+export type CallHeaders = Readonly<Record<string, string | readonly string[] | undefined>>;
 export interface Signed {
-  readonly secret: string;
+  /** What the provider signs with, or the public key to it: whichever this provider has. */
+  readonly key: string;
   readonly bytes: Uint8Array;
-  /** The `Authorization` header as it came. */
-  readonly authorization: string | undefined;
+  readonly headers: CallHeaders;
   readonly now: number;
 }
 export interface CallLine {
+  /** The form of what `write` gives. One in XML is a text. */
+  readonly form: 'application/json' | 'application/xml';
+  /** What is answered when there is nothing to do, for a provider that would take an empty answer for a failure. */
+  readonly nothing?: string;
   /** Throws `unauthenticated` for anything the provider did not sign, over these very bytes and just now. */
   check(signed: Signed): void;
   /** A call that comes in: the provider's id of it, and the number that was called. The number of the caller is not taken. */
@@ -37,6 +43,6 @@ export interface CallLine {
   readStep(bytes: Uint8Array): { readonly call: string; readonly caught: Caught } | undefined;
   /** `over`: the call has ended. */
   readEvent(bytes: Uint8Array): { readonly call: string; readonly over: boolean } | undefined;
-  /** The script in the provider's form. `cut` is said when we cannot be reached for what comes next. */
+  /** The script in the provider's form. `cut` is said when we cannot be reached for what comes next, where the form has a place for it. */
   write(script: Script, to: { readonly call: string; readonly stepUrl: (step: number) => string; readonly cut: (locale: string) => string }): JsonValue;
 }

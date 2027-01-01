@@ -1,11 +1,10 @@
 /** The row of steps of a call: each is done once, on whichever server and however often the provider asks; what may not go on ends with a sentence. Decision 0126. */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import type { RuntimeMode } from '@ameen/agent-runtime';
 import { withTenant } from '@ameen/kernel';
 import type { SimulatedCall } from '../lib/call-simulator.mjs';
 import { watched } from './admin-helpers.js';
-import { NOON, SHOP, callWorld, said, scope, type CallOptions, type CallWorld } from './call-kit.js';
+import { NOON, NOTHING, SHOP, callWorld, lineTest, said, scope, type CallOptions, type CallWorld } from './call-kit.js';
 
 const MINUTE = 60_000;
 const actor = { kind: 'staff', id: 'demo-security' } as const;
@@ -23,7 +22,7 @@ async function slow(options: CallOptions, t: Parameters<typeof callWorld>[0]) {
   return { world, held: () => void (gate = new Promise((resolve) => (free = resolve))), free: () => (free(), (gate = undefined)) };
 }
 
-test('a request that comes twice, also at the same moment, gets the same script and is done once; one from earlier gets nothing done', async (t) => {
+lineTest('a request that comes twice, also at the same moment, gets the same script and is done once; one from earlier gets nothing done', async (t, callWorld) => {
   const world = await callWorld(t);
   const call = await world.signedIn('cust-1');
   await ask(call);
@@ -32,7 +31,7 @@ test('a request that comes twice, also at the same moment, gets the same script 
   assert.match(before.text, /cancelled/);
   const same = await Promise.all([1, 2, 3, 4].map(() => call.again()));
   assert.ok(same.every(({ status, text }) => status === 200 && text === before.text));
-  assert.deepEqual([(await call.again(-2)).status, (await call.again(1)).status, (await call.again(0)).status], [204, 204, 204]);
+  assert.deepEqual([(await call.again(-2)).status, (await call.again(1)).status, (await call.again(0)).status], [1, 2, 3].map(() => NOTHING[world.form]));
   assert.deepEqual([await turns(world), await executed(world)], [count, 1]);
   // Four at once of a step nobody has worked on yet.
   await ask(call);
@@ -47,18 +46,18 @@ test('a request that comes twice, also at the same moment, gets the same script 
   assert.deepEqual([reached, await executed(world)], [1, 2]);
 });
 
-test('a step that nobody was asked for is not taken', async (t) => {
+lineTest('a step that nobody was asked for is not taken', async (t, callWorld) => {
   const world = await callWorld(t);
   const call = await world.open();
   const asked = call.requests.at(-1) as { path: string; body: string };
   const { status } = await world.simulator.bring({ ...asked, path: asked.path.replace(/n=\d+/, 'n=9') });
-  assert.equal(status, 204);
+  assert.equal(status, NOTHING[world.form]);
   for (const wrong of ['', '?n=0', '?n=x', '?n=1.5']) assert.equal((await world.simulator.bring({ ...asked, path: `/v1/calls/step${wrong}` })).status, 400, wrong);
   assert.equal(await turns(world), 0);
 });
 
-test('while a turn takes long the caller hears that something happens, and then its answer, once', async (t) => {
-  const { world, held, free } = await slow({}, t);
+lineTest('while a turn takes long the caller hears that something happens, and then its answer, once', async (t, _callWorld, form) => {
+  const { world, held, free } = await slow({ form }, t);
   const call = await world.signedIn('cust-1');
   await ask(call);
   held();
@@ -69,10 +68,10 @@ test('while a turn takes long the caller hears that something happens, and then 
   assert.equal(await executed(world), 1);
 });
 
-test('what takes longer than a minute is not called done or not done: the call ends with where to look', async (t) => {
+lineTest('what takes longer than a minute is not called done or not done: the call ends with where to look', async (t, _callWorld, form) => {
   let waits = false;
   let world: CallWorld | undefined;
-  const made = await slow({ onAsk: async () => (waits ? world?.later(25_000) : undefined) }, t);
+  const made = await slow({ form, onAsk: async () => (waits ? world?.later(25_000) : undefined) }, t);
   world = made.world;
   const call = await world.signedIn('cust-1');
   await ask(call);
@@ -87,7 +86,7 @@ test('what takes longer than a minute is not called done or not done: the call e
   assert.equal(await executed(world), 1, 'and it came to its end');
 });
 
-test('two servers of one deployment take the steps of one call in any order, and a step that both get is done once', async (t) => {
+lineTest('two servers of one deployment take the steps of one call in any order, and a step that both get is done once', async (t, callWorld) => {
   const world = await callWorld(t, { two: true });
   const call = await world.signedIn('cust-1');
   world.turnTo(1);
@@ -107,7 +106,7 @@ test('two servers of one deployment take the steps of one call in any order, and
   assert.equal(await executed(world), 1);
 });
 
-test('the kill switch, safe mode and turning the channel off end a call at its next step, with what waited said not to be done; nothing new is done', async (t) => {
+lineTest('the kill switch, safe mode and turning the channel off end a call at its next step, with what waited said not to be done; nothing new is done', async (t, callWorld) => {
   const world = await callWorld(t);
   const { runtime, calls, mode: shared } = world.server.modules;
   const set = (mode: RuntimeMode): Promise<unknown> => withTenant(world.tenant, () => runtime.switches.set(scope, { mode, by: actor, reason: 'test' })).then(() => shared.refresh());
@@ -129,7 +128,7 @@ test('the kill switch, safe mode and turning the channel off end a call at its n
   assert.deepEqual([call.ended, await executed(world)], [true, 0]);
 });
 
-test('what a turn had done before the stop is still told', async (t) => {
+lineTest('what a turn had done before the stop is still told', async (t, callWorld) => {
   const world = await callWorld(t);
   const { runtime, mode } = world.server.modules;
   const call = await world.signedIn('cust-1');
@@ -142,7 +141,7 @@ test('what a turn had done before the stop is still told', async (t) => {
   assert.equal(await executed(world), 1);
 });
 
-test('a call lasts half an hour, a tenant has its minutes of a day, and thirty calls begin in a minute: what is over is said, and recorded once', async (t) => {
+lineTest('a call lasts half an hour, a tenant has its minutes of a day, and thirty calls begin in a minute: what is over is said, and recorded once', async (t, callWorld) => {
   const world = await callWorld(t, { minutesPerDay: 40, held: NOON });
   const long = await world.signedIn('cust-1');
   await ask(long);
@@ -162,8 +161,8 @@ test('a call lasts half an hour, a tenant has its minutes of a day, and thirty c
   assert.deepEqual(await limits(), ['call_minutes', 'calls']);
 });
 
-test('somebody who hangs up leaves nothing of the call behind, and a turn that still runs comes to its end', async (t) => {
-  const { world, held, free } = await slow({}, t);
+lineTest('somebody who hangs up leaves nothing of the call behind, and a turn that still runs comes to its end', async (t, _callWorld, form) => {
+  const { world, held, free } = await slow({ form }, t);
   const call = await world.signedIn('cust-1');
   await ask(call);
   held();

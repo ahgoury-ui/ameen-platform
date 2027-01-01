@@ -52,12 +52,19 @@ export const channelScreens: readonly Screen[] = [
     blocks: [
       {
         kind: 'facts', id: 'calls', title: 's.callsChannel', hint: 'h.callsChannel', read: get('/calls'),
-        facts: [col('l.isOn', 'on', 'flag'), col('l.callNumber', 'settings.number', 'code'), col('l.minutesPerDay', 'settings.minutesPerDay', 'count'), col('l.answerPath', 'answerPath', 'code'), col('l.eventPath', 'eventPath', 'code'), col('l.signatureSecretRef', 'settings.signatureSecretRef', 'code'), col('l.passes', 'passes', 'title')],
+        facts: [col('l.isOn', 'on', 'flag'), col('l.lineProvider', 'provider', 'code'), col('l.callNumber', 'settings.number', 'code'), col('l.minutesPerDay', 'settings.minutesPerDay', 'count'), col('l.answerPath', 'answerPath', 'code'), col('l.eventPath', 'eventPath', 'code'), col('l.signatureSecretRef', 'settings.signatureSecretRef', 'code'), col('l.linePublicKey', 'settings.publicKey', 'code'), col('l.passes', 'passes', 'title')],
         actions: [
           {
-            id: 'set', method: 'POST', path: '/calls/changes', title: 'a.setCalls', hint: 'h.setCalls', shows: [col('l.passes', 'passes', 'title')], fixed: { version: '$version' },
+            id: 'set', method: 'POST', path: '/calls/changes', title: 'a.setCalls', hint: 'h.setCalls', shows: [col('l.passes', 'passesBy.vonage', 'title')], fixed: { version: '$version' },
             fields: [
               { name: 'number', label: 'l.callNumber', kind: 'text', hint: 'h.callNumber', from: 'settings.number' }, reference('signatureSecretRef', 'l.signatureSecretRef', 'h.signatureSecretRef'),
+              { name: 'minutesPerDay', label: 'l.minutesPerDay', kind: 'number', hint: 'h.callMinutes', from: 'settings.minutesPerDay' }, REASON,
+            ],
+          },
+          {
+            id: 'setTelnyx', method: 'POST', path: '/calls/changes', title: 'a.setCallsTelnyx', hint: 'h.setCallsTelnyx', shows: [col('l.passes', 'passesBy.telnyx', 'title')], fixed: { version: '$version', provider: 'telnyx' },
+            fields: [
+              { name: 'number', label: 'l.callNumber', kind: 'text', hint: 'h.callNumber', from: 'settings.number' }, reference('publicKey', 'l.linePublicKey', 'h.linePublicKey'),
               { name: 'minutesPerDay', label: 'l.minutesPerDay', kind: 'number', hint: 'h.callMinutes', from: 'settings.minutesPerDay' }, REASON,
             ],
           },

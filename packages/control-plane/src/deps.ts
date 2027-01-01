@@ -45,6 +45,8 @@ export interface ChannelPort {
   };
   /** What passes through another company from then on, in words: it is what the second person approves. */
   readonly passes: LocalizedText;
+  /** Where that depends on what is set: the words for these settings. */
+  passesFor?(settings: unknown): LocalizedText;
 }
 
 /** The channel by which customers write from WhatsApp. */
@@ -66,6 +68,8 @@ export interface CallsPort extends ChannelPort {
   /** Where the provider asks when a call comes in, and where it tells what became of one, below the address of the tenant. */
   readonly answerPath: string;
   readonly eventPath: string;
+  /** What passes through each provider there is. Which one it is, the setting says. */
+  readonly passesBy: Readonly<Record<string, LocalizedText>>;
 }
 
 /** The switch of the whole deployment, kept by the server. */

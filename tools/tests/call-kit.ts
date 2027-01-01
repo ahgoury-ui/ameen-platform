@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
-import { figuresOf } from '@ameen/channels';
+import { test, type TestContext } from 'node:test';
+import { callWords, figuresOf } from '@ameen/channels';
 import { cryptoRegistry, platformScope, tenantScope, withTenant, type Tenant } from '@ameen/kernel';
 import { startServer, type ServerOptions } from '@ameen/server';
 import { PACK_HOOKS } from '../../packs/hooks.js';
+import { telnyxForm, telnyxKeys } from '../lib/call-simulator-telnyx.mjs';
 import { createCallSimulator, type CallSimulator, type Said, type SimulatedCall } from '../lib/call-simulator.mjs';
 import { send } from '../lib/http-client.mjs';
 import { adminWorld, watched, type AdminWorld } from './admin-helpers.js';
@@ -19,11 +20,16 @@ export const NUMBER = '97145550100';
 export const CALLER = '971500000009';
 export const SECRET = 'signing-secret-of-the-shop';
 export const SETTINGS = { number: NUMBER, signatureSecretRef: 'env:demo-shop_SIGNS', minutesPerDay: 600 };
+/** The providers of lines there are, by the form in which each asks. */
+export type LineForm = 'vonage' | 'telnyx';
 export const scope = tenantScope(SHOP);
 /** For a test of what holds for a minute or a day: no such window ends while it runs. */
 export const NOON = Date.UTC(2027, 0, 10, 12);
 
 export interface CallWorld extends AdminWorld {
+  readonly form: LineForm;
+  /** What is set for the line of this world. */
+  readonly settings: object;
   readonly simulator: CallSimulator;
   readonly tenant: Tenant;
   now(): number;
@@ -43,6 +49,8 @@ export interface CallWorld extends AdminWorld {
   signedIn(who: string, claims?: object): Promise<SimulatedCall>;
 }
 export interface CallOptions {
+  /** Vonage's without it. */
+  readonly form?: LineForm;
   readonly config?: Record<string, unknown>;
   readonly settings?: Record<string, unknown>;
   readonly wrapStore?: ServerOptions['wrapStore'];
@@ -58,9 +66,19 @@ export interface CallOptions {
   /** A second server on the same store. `turnTo` says which one the provider reaches. */
   readonly two?: boolean;
 }
+/** What is answered when there is nothing to do: one provider takes an empty answer for a failure. */
+export const NOTHING: Readonly<Record<LineForm, number>> = { vonage: 204, telnyx: 200 };
+/** How long the next key is waited for where nobody copies digits. Telnyx has one number for that and for the first word. */
+export const KEY_SECONDS: Readonly<Record<LineForm, number>> = { vonage: 3, telnyx: 5 };
 export const said = (heard: readonly Said[]): string => heard.map(({ text }) => text).join('\n');
 
-export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600, onAsk, environment: more = {}, fetcher, held, two = false }: CallOptions = {}): Promise<CallWorld> {
+/** One test for each provider of lines there is. The world it is given is of that one. */
+export function lineTest(name: string, run: (t: TestContext, world: typeof callWorld, form: LineForm) => Promise<void>): void {
+  test(name, (t) => run(t, callWorld, 'vonage'));
+  test(`${name} (Telnyx)`, (t) => run(t, (context, options) => callWorld(context, { ...options, form: 'telnyx' }), 'telnyx'));
+}
+
+export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600, onAsk, environment: more = {}, fetcher, held, two = false, form = 'vonage' }: CallOptions = {}): Promise<CallWorld> {
   let ahead = 0;
   const now = (): number => (held ?? Date.now()) + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 3600 });
@@ -91,12 +109,15 @@ export async function callWorld(t: TestContext, { config = {}, settings = {}, wr
     servers.push(other);
   }
   let reached = server;
-  const simulator = createCallSimulator({ secret: SECRET, number: NUMBER, now, ask: async (path, body, headers) => {
+  const keys = form === 'telnyx' ? telnyxKeys() : undefined;
+  // What the guide gives the owner to put there for when nobody can be reached.
+  const simulator = createCallSimulator({ secret: keys?.secret ?? SECRET, number: NUMBER, now, ...(keys ? { form: telnyxForm({ failover: callWords('cut', 'en') }) } : {}), ask: async (path, body, headers) => {
     await onAsk?.(path);
     return send(reached.address, `${SHOP}.localhost`, path, { body, headers });
   } });
+  const own = keys ? { provider: 'telnyx', number: NUMBER, publicKey: keys.publicKey, minutesPerDay } : { ...SETTINGS, minutesPerDay };
   const tenant = (await server.modules.store.platform.tenants.get(platformScope(), scope.tenantId))?.tenant as Tenant;
-  if (!off) await withTenant(tenant, () => server.modules.calls.settings.set(scope, { ...SETTINGS, minutesPerDay }, { actor: { kind: 'staff', id: 'demo-admin' }, changeId: 'c', replaces: 0 }));
+  if (!off) await withTenant(tenant, () => server.modules.calls.settings.set(scope, own, { actor: { kind: 'staff', id: 'demo-admin' }, changeId: 'c', replaces: 0 }));
   const open: CallWorld['open'] = async (key = '1') => {
     const call = simulator.call(CALLER);
     assert.ok((await call.dial()).length > 0);
@@ -113,7 +134,7 @@ export async function callWorld(t: TestContext, { config = {}, settings = {}, wr
     return call.press(digits);
   };
   return {
-    ...world, keyIn, stored: (beside) => kept.filter((one) => beside === undefined || !one.startsWith(`["${beside}"`)).join('\n'), written: () => written, simulator, tenant, now, open, digitsOf, turnTo: (at) => void (reached = servers[at] ?? server),
+    ...world, form, settings: own, keyIn, stored: (beside) => kept.filter((one) => beside === undefined || !one.startsWith(`["${beside}"`)).join('\n'), written: () => written, simulator, tenant, now, open, digitsOf, turnTo: (at) => void (reached = servers[at] ?? server),
     async signedIn(who, more) {
       const call = await open();
       assert.match(said(await keyIn(call, await digitsOf(who, more))), /You are signed in for this call/);
@@ -136,8 +157,15 @@ export function callTalker(world: CallWorld, call: SimulatedCall): Talker {
     for (const figure of figuresOf(world.written())) assert.ok(figuresOf(spoken).includes(figure), `${figure} is spoken: ${spoken}`);
     return { text: world.written(), choices: /press 1 for yes, or 2 for no/.test(spoken) ? ['Confirm', 'Cancel'] : [] };
   };
+  /** Where the certainty is a mean no spoken yes counts: the caller hears to press a key, and does. */
+  const say = async (text: string): Promise<Heard> => {
+    const answer = await heard(call.say(text));
+    if (world.form === 'vonage' || text !== 'yes' || answer.choices.length === 0) return answer;
+    assert.match(answer.text, /did not hear a clear answer/);
+    return heard(call.press('1'));
+  };
   return {
-    name: 'telephone', say: (text) => heard(call.say(text)), outcomes: (id) => world.outcomes(SHOP, id),
+    name: 'telephone', say, outcomes: (id) => world.outcomes(SHOP, id),
     choose: (label) => heard(call.press(label === 'Confirm' ? '1' : '2')),
   };
 }

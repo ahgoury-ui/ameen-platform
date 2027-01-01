@@ -1,8 +1,10 @@
 /** What the runtime writes for the count of a tenant's use, and how a new request is turned away when what was agreed on is used up. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@ameen/kernel';
+import { tenantScope, type JsonObject } from '@ameen/kernel';
 import { CONVERSATION_MS } from '../src/conversation.js';
+import { RESULTS } from '../src/session.js';
+import { turnStream } from '../src/journal.js';
 import { audits, harness, press, pressOn, type HarnessOptions } from './harness.js';
 
 const HOURS = 'when are you open';
@@ -145,16 +147,21 @@ test('and one that was turned away is so once more, whatever the limit says by t
 
 test('whoever had to wait because a server stopped is on record as that, at whichever write it stopped, also when the answer was there and its record was cut down already', async () => {
   let ended = 0;
-  for (let write = 5; write <= 14; write += 1) {
+  for (let run = 10; run < 30; run += 1) {
+    const [write, cutDown] = [Math.floor(run / 2), run % 2 === 1];
     const h = harness();
     h.storage.failAt = h.storage.writes + write;
     const { response } = await h.tell(ORDER, { idempotencyKey: 'm-1' });
     h.storage.failAt = undefined;
     if (response.status !== 'failed') continue;
-    if (audits(h, 'runtime.turn.completed').length > 0 && audits(h, 'runtime.turn.failed').length === 0) ended += 1;
+    // A record is cut down only after the answer is kept.
+    const kept = (await h.storage.kv.list(tenantScope(h.tenant.id), RESULTS)).items.some(({ value }) => (value as JsonObject)['response'] !== undefined);
+    if (cutDown && !kept) continue;
+    if (cutDown) ended += 1;
+    if (cutDown) await h.storage.events.trim(tenantScope(h.tenant.id), turnStream(response.turnId), Number.MAX_SAFE_INTEGER);
     h.clock.advance(120_001);
     await h.tell(HOURS, {}, h.node({ nodeId: 'node-2' }));
-    assert.equal(audits(h, 'runtime.turn.resumed').length, 1, `stopped at write ${write}`);
+    assert.equal(audits(h, 'runtime.turn.resumed').length, 1, `stopped at write ${write}${cutDown ? ', without its record' : ''}`);
   }
   assert.ok(ended > 1, 'some had ended, and only the session was not given back');
 });

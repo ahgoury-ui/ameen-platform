@@ -40,7 +40,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
 | WP17 | Rules, workflows, human handoff | Opus | Fable | done 2026-12-31: part A (rules editor, effect of a change), part B (workflows), part C (handoff) | |
-| WP18 | WhatsApp and voice | Opus | Fable | part A (WhatsApp) done 2026-12-31; part B: voice in the browser done 2027-01-01, the telephone in review on `wp-18c-telephony` | |
+| WP18 | WhatsApp and voice | Opus | Fable | done: part A (WhatsApp), part B (voice in the browser, the telephone) | 2027-01-01 |
 | WP19 | Product surface | Opus | Fable | not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
 
@@ -83,10 +83,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 15. **Before a pilot with a real customer (WP16 part C):** an outside penetration test (`docs/guides/penetration-test.md`); a native speaker reads the Arabic attacks and the nine honest sentences that are refused (`docs/guides/security.md`); compare the ids of the OWASP list in `security/threat-model.json` with the official page.
 16. **Before customers write by WhatsApp (WP18 part A)** (`docs/guides/whatsapp.md`, "What you need later"): a WhatsApp Business account at the provider in the business's name with its checks passed, an app, a telephone number that no WhatsApp app uses, and three secrets, put where the secrets of the tenant lie and never into a chat. Then one conversation from a real telephone: nothing has been tried against the real provider. Look at the provider's prices and terms, and let whoever is responsible for privacy agree: messages pass through the provider's cloud and can be read there.
 17. **Before customers speak in the browser (WP18 part B)** (`docs/guides/voice.md`, "What you need later"): an account with a speech provider in the business's name with an agreement on personal data, or a server of your own; then a trial with voices of the people who call you, in English and Arabic. How surely something has to be heard (0.5 and 0.8) is our choice and not measured. Look at the prices, and at what the law asks of recording and of automated assistants.
+18. **Before customers call (WP18 part B)** (`docs/guides/telephone.md`): an account with a telephone provider in the business's name, a number, its key put where the secrets of the tenant lie, an agreement on personal data, and a look at what each country asks of automated and recorded calls. Then calls from real telephones in English and Arabic: nothing has been tried on a real line, neither the time between keys nor how surely words are heard. Decided on 2027-01-01: after WP19 a small adapter for Telnyx, where the owner has an account, and one real call with made-up customers.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP18, part B, second piece — the telephone — done 2027-01-01
+
+- **Built:** calls that come in, as steps of the same governed turns: the provider of the line asks after each thing said or pressed what to say next, each request signed and numbered. Notice first, a key to agree, nothing listened to before. A caller's number gives no rights: the site shows a signed-in customer 8 digits to key in after 9, once, for five minutes, never worth a fresh proof. A clear yes to that very question or its key. The kill switch ends calls; no transfer, and the caller is told so. Off by default; two people turn it on, one turns it off. `npm run start:call` tries it without an account.
+- **Acceptance of WP18:** the same scenario on the web, the WhatsApp simulator and the simulated call, with the same figures, receipt and refusals (`tools/tests/channel-scenario.test.ts`); a high-risk action needs an explicit spoken yes, a key or a tap on each.
+- **Decisions:** 0126.
+- **Review:** Fable. Three rounds. Round 1: 6, two blocking (a long line of a member of staff was cut without a word; three behaviours no test held). Round 2 confirmed the fixes and found 2, one blocking (a row of stars before a figure in a staff message held the server for all tenants, by a pattern that came with voice). Round 3 on `b5a1c2e`: "fit to merge", with two remarks left for the package of small fixes: the time for a line of tens of thousands of such signs still grows with its square, and an emoji of joined signs can be cut at its joiner in a very long run. Patterns older than WP18 have not been looked through for the same fault: that belongs to the same package.
+- **Checks:** GitHub nine of nine jobs on `b5a1c2e` (5,292 passed, 0 failed, 1 skipped, PostgreSQL included). On the laptop a full verify passed on `57d254d` (4,887 tests and 68 browser tests, 0 failed; chart, clouds and PostgreSQL skipped there). On `b5a1c2e`, 195 lines later, it was stopped without a failure because the drive was full, and is run again after the merge.
+- **Known limits:** only the body of a request is signed, so its address rests on TLS; a customer talked into telling the digits signs a stranger in (the page warns first); actions that need a fresh proof or the customer's own token are refused; while digits are awaited a single key can take ten seconds; the rare cases in which a record of a sign-in is missing or doubled are in 0126.
+- **Not tried:** a real line or provider (owner action 18), the Arabic before a native speaker.
 
 ### WP18, part B, first piece — voice in the browser — done 2027-01-01
 

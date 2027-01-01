@@ -18,6 +18,9 @@ import { createEntrance } from './http/enter.js';
 import { createRateLimits } from './http/limits.js';
 import { createListener, type Listener } from './http/listener.js';
 import { createSignIn } from './http/sign-in.js';
+import { createTrialsHttp } from './http/trials.js';
+import { withTrials } from './trials/door.js';
+import { createTrialSignIn } from './trials/sign-in.js';
 import { createStreams, type Streams } from './http/stream.js';
 import { createLog, errorFields, type Log } from './log.js';
 import type { Fetcher } from '@ameen/model-gateway';
@@ -132,7 +135,9 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const channel = createWebChannel();
   const rates = createRateLimits({ storage: store.storage, crypto: cryptoRegistry, now, onLimit: (scope, limit) => refusals.note(scope, 'server.limit.reached', limit, { limit }) });
   const sessions = createSessions({ storage: store.storage, crypto: cryptoRegistry, erasures: trust.erasures, now, onForeign: (scope) => refusals.note(scope, 'server.request.refused', 'session', { reason: 'session_of_another' }) });
-  const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies, config.server.forwardedHost), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4), ...(settings.consoleHost === undefined ? {} : { consoleHost: settings.consoleHost }) });
+  const trialSignIn = createTrialSignIn({ storage: store.storage, crypto: cryptoRegistry, clock });
+  const addresses = createAddresses(config.server.trustedProxies, config.server.forwardedHost);
+  const entrance = createEntrance({ addresses, ...(settings.signUp === undefined ? {} : { trials: { domain: settings.signUp.trials, signIn: trialSignIn } }), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4), ...(settings.consoleHost === undefined ? {} : { consoleHost: settings.consoleHost }) });
   const voice = modules.voice.forVisits({
     sessions, runtime, localeOf: ({ tenant }, asked) => localeFor(tenant, asked), disclosureOf: async (scope, locale) => String((await noticeOf(registry, scope, locale))['text']), currenciesOf: (scope) => currenciesOf(registry, scope),
     onLimit: (scope) => refusals.note(scope, 'server.limit.reached', 'voice', { limit: 'voice' }),
@@ -142,13 +147,14 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   if (!assets.ready) log('warn', 'widget.not_built', { hint: 'npm run typecheck builds apps/widget' });
   const console = await loadConsole(config.server.consoleDirectory);
   if (!console.ready) log('warn', 'console.not_built', { hint: 'npm run build:console builds apps/console' });
-  const signIn = createSignIn({ identity, outbound: modules.outbound, storage: store.storage, crypto: cryptoRegistry, clock, production: config.environment === 'production' });
+  const signIn = withTrials(createSignIn({ identity, outbound: modules.outbound, storage: store.storage, crypto: cryptoRegistry, clock, production: config.environment === 'production' }), trialSignIn, config.environment === 'production');
   const admin = createAdmin({ entrance, controlPlane: modules.controlPlane, signIn, failures: modules.failures, ledger: trust.ledger, clock, assets: console, description: JSON.stringify(describeRoutes(modules.controlPlane.routes, '/admin/api')), refusals, log, bodyMs: 10_000, production: config.environment === 'production' });
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
   const whatsapp = createWhatsAppHttp({ entrance, whatsapp: modules.whatsapp, identity, outbound: modules.outbound, refusals, crypto: cryptoRegistry, clock, log, bodyMs: 10_000, production: config.environment === 'production' });
   const calls = createCallsHttp({ entrance, calls: modules.calls, refusals, clock, bodyMs: 5000 });
-  return createListener({ entrance, api, voice, admin, whatsapp, calls, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
+  const trials = createTrialsHttp({ settings: settings.signUp, trials: modules.controlPlane.trials, signIn: trialSignIn, packs: modules.packs, addresses, entrance, ledger: trust.ledger, refusals, crypto: cryptoRegistry, clock, log, bodyMs: 10_000, production: config.environment === 'production' });
+  return createListener({ trials, entrance, api, voice, admin, whatsapp, calls, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
 function httpServer(listener: Listener, { role, limits, server: { keepAliveMs } }: PlatformConfig): Server {

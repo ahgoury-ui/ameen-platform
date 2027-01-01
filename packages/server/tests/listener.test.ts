@@ -28,6 +28,7 @@ async function front(t: TestContext, options: { readonly admitMs?: number; reado
     },
     admin: { owns: () => false, open: () => false, serve: async () => undefined },
     whatsapp: { owns: () => false, serve: async () => undefined },
+    trials: { owns: () => false, serve: async () => undefined },
     calls: { owns: () => false, serve: async () => undefined },
     voice: { isOn: async () => false } as unknown as ListenerOptions['voice'],
     api: { chat: async () => ({ ok: true }), ...options.api } as unknown as Api,

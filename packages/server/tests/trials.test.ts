@@ -7,6 +7,7 @@ import test from 'node:test';
 import type { Outbound } from '@ameen/action-gateway';
 import { SecretValue, cryptoRegistry, platformScope, type SecretRef } from '@ameen/kernel';
 import { parseOperatorSettings } from '../src/settings.js';
+import { trialAt, trialCookie } from '../src/trials/door.js';
 import { createMailDirectory, createMailPost } from '../src/trials/mail.js';
 import { closedToTrials } from '../src/trials/outbound.js';
 
@@ -67,4 +68,13 @@ test('the guard for outgoing requests has no way out for a trial, by either of i
   await closed.check('demo-shop', 'https://www.demo-shop.example');
   await closed.checkHost('demo-shop', 'postgres', 'db.demo-shop.example', 5432, false);
   assert.deepEqual(asked, ['demo-shop', 'demo-shop']);
+});
+
+test('the host of a trial is worked out from its name alone, and its cookie is for that host alone', () => {
+  const id = 'trial-abcdefghijklmnop';
+  assert.equal(trialAt(`${id}.trials.demo.example:443`, 'trials.demo.example'), id);
+  assert.equal(trialAt(`${id.toUpperCase()}.Trials.demo.example`, 'trials.demo.example'), id);
+  for (const host of [`${id}.demo.example`, `x.${id}.trials.demo.example`, `demo-shop.trials.demo.example`, 'trials.demo.example', `${id}.trials.demo.example.evil.example`, `${id}.xtrials.demo.example`]) assert.equal(trialAt(host, 'trials.demo.example'), undefined, host);
+  assert.equal(trialAt(`${id}.trials.demo.example`, undefined), undefined);
+  assert.equal(trialCookie(`${id}.trials.demo.example`, true, 'word'), '__Host-ameen_trial=word; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200; Secure');
 });

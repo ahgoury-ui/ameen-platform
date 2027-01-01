@@ -50,10 +50,12 @@ async function giveRules({ policy, packs }: ControlPlaneDeps, scope: TenantScope
   if (!(await policy.ruleSets.active(scope))) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'control plane: the rules of the trial are not in force');
 }
 
+/** No route has this name, and a day has no tokens: each alone keeps every model away. */
+const NO_MODEL = Object.freeze({ allowedRoutes: ['no-route-for-trials'], budgets: { daily: { tokens: 0 } } });
 /** Without a word from the operator no model is asked: what one costs is theirs to pay. */
 async function limitModels({ models }: ControlPlaneDeps, { models: wanted }: SignUpSettings, scope: TenantScope, by: Principal): Promise<void> {
   if (wanted === 'offline' || (await models.settings.get(scope)).version > 0) return;
-  const settings = wanted ? { allowedRoutes: wanted.routes, budgets: { daily: { tokens: wanted.dailyTokens } } } : { allowedRoutes: [], budgets: { daily: { tokens: 1 } } };
+  const settings = wanted ? { allowedRoutes: wanted.routes, budgets: { daily: { tokens: wanted.dailyTokens } } } : NO_MODEL;
   await unlessThere(() => models.settings.put(scope, settings, { by, ifVersion: 0 }));
 }
 

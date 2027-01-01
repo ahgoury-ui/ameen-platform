@@ -81,7 +81,12 @@ async function callApi(options: AdminOptions, request: IncomingMessage, arrival:
   // Nothing of the body is read before the caller is known, and how much is read depends on what they ask for.
   const input = method === 'GET' ? queryOf(url) : await readJson(request, controlPlane.bodyLimit(arrival.level, method, path), bodyMs);
   const work = (): Promise<JsonValue | Download> => controlPlane.handle({ level: arrival.level, method, path, input, scope: arrival.scope, by });
-  return arrival.tenant === undefined ? work() : withTenant(arrival.tenant, work);
+  if (arrival.tenant === undefined) return work();
+  return withTenant(arrival.tenant, work).catch((error: unknown) => {
+    // What the role of somebody does not allow is on record already; that a trial may not is known here alone.
+    if (whyOf(error) === 'trial') refusals.note(arrival.scope, 'server.request.refused', arrival.address, { reason: 'trial' });
+    throw error;
+  });
 }
 
 /**

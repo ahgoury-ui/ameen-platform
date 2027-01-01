@@ -12,6 +12,7 @@ import type { Arrival, Entrance, Visit } from './enter.js';
 import { LISTEN_BYTES, type VoiceApi } from '../voice/index.js';
 import { HttpError, isFault, sendError, sendJson, type Headers } from './reply.js';
 import type { Streams } from './stream.js';
+import { TRIAL_ENDPOINTS, type TrialsHttp } from './trials.js';
 import { WHATSAPP_ENDPOINTS, type WhatsAppHttp } from './whatsapp.js';
 
 export interface ListenerOptions {
@@ -20,6 +21,7 @@ export interface ListenerOptions {
   readonly admin: Admin;
   readonly whatsapp: WhatsAppHttp;
   readonly calls: CallsHttp;
+  readonly trials: TrialsHttp;
   readonly assets: Assets;
   readonly voice: VoiceApi;
   readonly streams: Streams;
@@ -141,6 +143,7 @@ class Requests implements Listener {
       if (this.#options.admin.owns(url.pathname)) await this.#admin(request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
       else if (this.#options.whatsapp.owns(url.pathname)) await this.#provider('whatsapp', request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
       else if (this.#options.calls.owns(url.pathname)) await this.#provider('calls', request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
+      else if (this.#options.trials.owns(url.pathname)) await this.#provider('trials', request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
       else await this.#route(request, response, url, (known) => (arrival = known));
     } catch (error) {
       outcome = toPlatformError(error).code;
@@ -163,7 +166,7 @@ class Requests implements Listener {
 
   #knows(url: URL): boolean {
     // Which of the many it was may name something of a tenant's, and is not for a log line.
-    return url.pathname === '/widget' || [...ENDPOINTS, ...WHATSAPP_ENDPOINTS, ...CALL_ENDPOINTS].some((endpoint) => endpoint.endsWith(` ${url.pathname}`));
+    return url.pathname === '/widget' || [...ENDPOINTS, ...WHATSAPP_ENDPOINTS, ...CALL_ENDPOINTS, ...TRIAL_ENDPOINTS].some((endpoint) => endpoint.endsWith(` ${url.pathname}`));
   }
 
   async #route(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (arrival: Arrival) => void): Promise<void> {
@@ -193,7 +196,7 @@ class Requests implements Listener {
   }
 
   /** Places of their own too: what the provider sends in a rush does not keep the tenant's web page from being served. */
-  async #provider(which: 'whatsapp' | 'calls', request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (tenant: Tenant) => void): Promise<void> {
+  async #provider(which: 'whatsapp' | 'calls' | 'trials', request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (tenant: Tenant) => void): Promise<void> {
     await this.#withPlace(`${which} ${request.headers.host ?? ''}`.slice(0, 280), () => this.#options[which].serve(request, response, url, ({ tenant }) => onArrival(tenant)));
   }
 

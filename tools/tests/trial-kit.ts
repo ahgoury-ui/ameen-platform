@@ -7,6 +7,7 @@ import type { TestContext } from 'node:test';
 import { platformScope, tenantScope, type JsonObject, type TenantScope } from '@ameen/kernel';
 import type { ServerOptions } from '@ameen/server';
 import type { StoreAdapter } from '@ameen/store';
+import { send, type Answer } from '../lib/http-client.mjs';
 import { reservedScope } from '../../packages/server/src/platform-log.js';
 import { PLATFORM, adminWorld, watched, type AdminWorld } from './admin-helpers.js';
 import { addPlan } from './usage-kit.js';
@@ -153,3 +154,53 @@ export function stoppingStore() {
     },
   };
 }
+
+/** Somebody with a browser: it keeps the cookies of each host, follows where it is sent, and says where a form comes from. */
+export interface Visitor {
+  go(host: string, path: string): Promise<Answer>;
+  /** A form as the page would send it. */
+  press(host: string, path: string, form: Readonly<Record<string, string>>, headers?: Record<string, string>): Promise<Answer>;
+  api(host: string, path: string, one?: { readonly body?: JsonObject; readonly method?: string; readonly headers?: Record<string, string> }): Promise<Answer>;
+  cookie(host: string): string | undefined;
+  keep(host: string, cookie: string): void;
+}
+export function visitorOf({ server }: Pick<AdminWorld, 'server'>, localAddress?: string): Visitor {
+  const jar = new Map<string, string>();
+  const call = async (host: string, path: string, more: { body?: string; method?: string; headers?: Record<string, string> }): Promise<Answer> => {
+    const cookie = jar.get(host);
+    const answer = await send(server.address, host, path, { ...more, headers: { ...(cookie ? { cookie } : {}), ...more.headers }, ...(localAddress === undefined ? {} : { localAddress }) });
+    for (const one of answer.headers['set-cookie'] ?? []) {
+      const pair = one.split(';', 1)[0] ?? '';
+      jar.set(host, pair.endsWith('=') ? '' : pair);
+    }
+    return answer;
+  };
+  return {
+    go: (host, path) => call(host, path, {}),
+    press: (host, path, form, headers = {}) => call(host, path, { method: 'POST', body: new URLSearchParams(form).toString(), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'null', 'sec-fetch-site': 'same-origin', ...headers } }),
+    api: (host, path, { body, method, headers = {} } = {}) => call(host, path, { ...(body === undefined ? {} : { body: JSON.stringify(body) }), ...(method === undefined ? {} : { method }), headers: { 'x-ameen-console': '1', origin: `http://${host}`, ...headers } }),
+    cookie: (host) => jar.get(host),
+    keep: (host, cookie) => void jar.set(host, cookie),
+  };
+}
+export interface Inside {
+  readonly visitor: Visitor;
+  readonly id: string;
+  readonly host: string;
+}
+/** All of the way over HTTP, from the page to the trial. Nobody of the operator's does anything in it. */
+export async function comesIn(world: TrialWorld, { address = ADDRESS, pack = 'bank', lang = 'en' } = {}): Promise<Inside> {
+  const visitor = visitorOf(world);
+  const asked = await visitor.press(SIGN_UP_HOST, '/sign-up', { address, pack, lang });
+  if (asked.status !== 200) throw new Error(`the page answered ${asked.status}: ${asked.text}`);
+  const link = new URL(/^http:\S+$/m.exec((await world.letters()).at(-1)?.text ?? '')?.[0] ?? '');
+  await visitor.go(link.host, `${link.pathname}${link.search}`);
+  const opened = await visitor.press(SIGN_UP_HOST, '/sign-up/open', { code: link.searchParams.get('code') ?? '', lang });
+  if (opened.status !== 303) throw new Error(`the link answered ${opened.status}: ${opened.text}`);
+  const to = new URL(String(opened.headers.location));
+  const entered = await visitor.go(to.host, `${to.pathname}${to.search}`);
+  if (entered.status !== 200) throw new Error(`the trial answered ${entered.status}: ${entered.text}`);
+  return { visitor, host: to.host, id: to.host.split('.', 1)[0] as string };
+}
+/** The word the chat page is given. */
+export const chatWord = async ({ visitor, host }: Inside): Promise<string> => String((await visitor.api(host, '/trial/token', { method: 'POST' })).json?.token);

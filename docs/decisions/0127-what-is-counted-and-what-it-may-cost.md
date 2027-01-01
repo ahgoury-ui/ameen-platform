@@ -69,6 +69,8 @@ The ledger's format does not change. Entries carry free data, and these were add
 
 **By which time a month is over.** Without a bound one wrong reading closes every month up to it, for good: a year of invoices, and a year in which everything counts in one month. So no clock closes a month by itself. The platform keeps the newest time its rounds came to, and a round moves it on only by a reading at most three days ahead of it. A server whose clock is further ahead is not believed: months are closed, invoices made and old ones removed by the kept time, the log says so in every round, and the platform's ledger once for each day of the kept time (`metering.time.doubted`). The rounds move the time and not the customers, so a tenant of whom nothing comes is closed like any other.
 
+**The first time has nothing before it**: on a new platform, in the first round after an update, in a store that forgets. So it does not rest on one clock either. It is held against what a person last did at the platform: a clock more than three days after that is doubted like any other, and a person says which day it is. What servers write by themselves is no witness, because they write it when they start, by the very clock that is in question. And no month is closed before the first time has gone on for a day; a clock that says less meanwhile begins it anew. Only a tenant that is settled for good on that day has its month closed.
+
 - *Two servers that agree* was refused as the bound: a server has a new name at each start, so one that starts twice would agree with itself, and where there is one server there is nobody to agree with.
 - *The newest entry of the ledgers as the time* was refused: the same wrong clock writes them, and a quiet platform would close nothing.
 - After more than three days without any server the right clock is doubted as well. Then a person says which day it is, and it is taken only from a server that has that day itself: two witnesses, a person and a clock, and neither alone (`metering.time.confirmed`).
@@ -132,7 +134,9 @@ The tenant sees its own usage, plan and invoices (`usage.read`); the operator se
 ## What is known to be missing
 
 - Several servers can together be over a limit by what runs in ten seconds, a call by the step that goes on.
-- A clock that is wrong by less than three days closes a month by as much too early, and the first round of a platform takes the clock as it finds it.
+- A clock that is wrong by less than three days closes a month by as much too early. One that gains less than three days from round to round takes the kept time along with it, as far as it goes: a round looks at the last step and not at the whole way.
+- One person confirms a day, not two, and the clock of the server that answers has to agree. Whoever can set that clock as well can close months.
+- On a platform where no person ever did anything, one clock that stays wrong for more than the first day is believed. What was counted there was written by the same clock.
 - What could not be written to the ledger is free: a sound, the last stretch of a call. It is in the log.
 - A sound that was counted before a stop is counted although its text never came; said again it is another one.
 - A caller who puts the telephone aside is counted until silence ends the call, and once for at most five minutes when the news of the end comes late.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { platformScope, type BillingPort, type JsonObject, type Tenant } from '@ameen/kernel';
 import type { Invoice } from '../src/metering/invoices.js';
-import { FEBRUARY, HOUR, MINUTE, SHOP, checkedPlan, office, onlyOne, type Office } from './metering-kit.js';
+import { FEBRUARY, HOUR, JANUARY, MINUTE, SHOP, checkedPlan, office, onlyOne, type Office } from './metering-kit.js';
 
 /** One that sends nothing and leaves each for a person. */
 const PAPER: BillingPort = { name: 'paper', sends: false, send: async () => 'ready', lookUp: async () => 'not_known' };
@@ -162,4 +162,23 @@ test('an invoice whose time is over goes once, also when a server stops on the w
   slow.at.time.now = Date.parse('2030-01-01T00:00:00.000Z');
   await slow.at.server().usage.invoices.sweep();
   assert.equal((await slow.at.invoices()).length, 1, 'nobody knows yet what became of it');
+});
+
+test('what models cost the operator is in no part of an invoice: not for the system that sends it, not in the document and not in its entry', async () => {
+  const { at, round } = await sent();
+  at.time.now = JANUARY;
+  at.called('0.1');
+  at.time.now = FEBRUARY;
+  await at.server().inside(({ meter }) => meter.close(SHOP));
+  const [closed] = await at.server().inside(({ meter }) => meter.closed(SHOP));
+  assert.equal(closed?.figures.models[0]?.calls, 1, 'there is something to leave out');
+  const kept = await round();
+  const { usage } = at.server();
+  const document = await usage.invoices.get(kept.invoice.id);
+  const { items: [listed] } = await usage.invoices.list({ limit: 1 });
+  const [entry] = await at.onPlatform('billing.invoice.made');
+  const given = onlyOne([...at.billing.got.values()], 'invoice');
+  for (const [what, part] of Object.entries({ document, listed, kept, entry, given })) assert.doesNotMatch(JSON.stringify(part), /model|token|cost|USD/i, what);
+  assert.equal(document.figures.turns, 1);
+  assert.deepEqual(Object.keys(given).sort(), ['currency', 'customer', 'id', 'lines', 'period', 'total']);
 });

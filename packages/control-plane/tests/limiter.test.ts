@@ -165,3 +165,24 @@ test('a channel is switched on only with a plan that has it, or without a plan; 
   spied(metering).fail = true;
   await assert.rejects(inside((own) => own.mayHave(SHOP, 'whatsapp')));
 });
+
+test('a notice that cannot be written does not undo what was counted', async () => {
+  const at = await office();
+  await at.plan(checkedPlan(STOP), '2027-01');
+  for (let turn = 0; turn < 4; turn += 1) await at.turn(`t-${turn}`);
+  const { inside } = at.server();
+  await inside(({ meter }) => meter.refresh(SHOP));
+  at.failing.left = 0;
+  assert.equal(await inside((own) => ask(own)), 'turns');
+  assert.deepEqual([at.failing.reached, at.trouble], [true, ['limit of demo-shop']], 'and that it was not written is said');
+});
+
+test('while nobody can say which plan it is, nothing is switched on', async () => {
+  const at = await office();
+  await at.plan(checkedPlan({ features: ['voice'] }), '2027-01');
+  const { metering, inside } = at.server();
+  await inside(({ mayHave }) => mayHave(SHOP, 'voice'));
+  const run = metering.meter.refresh.bind(metering.meter);
+  Object.assign(metering.meter, { refresh: async (...args: Parameters<typeof run>) => ({ ...(await run(...args)), complete: false }) });
+  await assert.rejects(inside(({ mayHave }) => mayHave(SHOP, 'voice')), { code: 'unavailable' });
+});

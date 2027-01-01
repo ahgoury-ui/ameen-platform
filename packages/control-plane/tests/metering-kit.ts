@@ -33,14 +33,14 @@ export function standIn(): BillingPort & { readonly got: Map<string, BillingInvo
   const got = new Map<string, BillingInvoice>();
   return {
     name: 'stand-in', sends: true, got, calls: 0, looked: 0, before: () => undefined, after: () => undefined, says: 'accepted',
-    async send(invoice) {
+    async send(_scope, invoice) {
       this.calls += 1;
       this.before();
       if (!got.has(invoice.id)) got.set(invoice.id, invoice);
       this.after();
       return this.says;
     },
-    async lookUp(id) {
+    async lookUp(_scope, id) {
       this.looked += 1;
       return got.has(id) ? this.says : 'not_known';
     },

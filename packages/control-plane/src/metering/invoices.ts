@@ -23,6 +23,10 @@ const SYSTEM: ActorRef = Object.freeze({ kind: 'system', id: 'control-plane.bill
 export const SAID: readonly BillingState[] = Object.freeze(['accepted', 'paid', 'refused', 'not_known'] as const);
 
 type Step = 'made' | 'sending' | BillingState;
+/** What the invoice was made of, for the operator to send on. What models cost is the operator's own, and is in no part of an invoice. */
+export type Billed = Omit<Figures, 'models'>;
+const billed = ({ models: _models, ...rest }: Figures): Billed => rest;
+
 interface Entry {
   readonly type: string;
   readonly data: JsonObject;
@@ -35,7 +39,7 @@ export interface Invoice {
   readonly plan: { readonly id: string; readonly version: number };
   /** When the tenant was made: an id can be given again. */
   readonly madeAt: string;
-  readonly figures: Figures;
+  readonly figures: Billed;
   /** The record of the tenant's ledger that closed the period. */
   readonly closing: { readonly sequence: number; readonly hash: Digest };
   readonly state: Step;
@@ -142,7 +146,7 @@ class Book implements Invoices {
 
   async #send(held: Held): Promise<Held> {
     const mine = await this.#moved(held, 'sending');
-    return this.#moved(mine, await this.#deps.billing.send(mine.kept.invoice));
+    return this.#moved(mine, await this.#deps.billing.send(platformScope(), mine.kept.invoice));
   }
 
   /** One step after the other, for as long as there is one to take now. */
@@ -154,9 +158,9 @@ class Book implements Invoices {
     if (state === 'made') held = await this.#send(held);
     else if (state === 'sending' && since >= SENDING_MS) {
       // Somebody was sending it and stopped. It may have arrived: it is looked up first, and sent again only under the same id.
-      const found = await this.#deps.billing.lookUp(held.kept.invoice.id);
+      const found = await this.#deps.billing.lookUp(platformScope(), held.kept.invoice.id);
       held = found === 'not_known' ? await this.#send(held) : await this.#moved(held, found);
-    } else if (this.#deps.billing.sends && (state === 'accepted' || state === 'not_known') && since >= LOOK_MS) held = await this.#moved(held, await this.#deps.billing.lookUp(held.kept.invoice.id));
+    } else if (this.#deps.billing.sends && (state === 'accepted' || state === 'not_known') && since >= LOOK_MS) held = await this.#moved(held, await this.#deps.billing.lookUp(platformScope(), held.kept.invoice.id));
     await this.#tell(held);
   }
 
@@ -196,8 +200,8 @@ class Book implements Invoices {
       const plan = set.plan as unknown as Plan & { readonly version: number };
       const lines = linesOf(plan, figures);
       const invoice: BillingInvoice = { id, customer: { key: tenant.id, name: tenant.displayName, ...(set.account === undefined ? {} : { account: set.account }) }, period, ...lines };
-      const data = { invoice: id, tenantId: tenant.id, period, plan: { id: plan.id, version: plan.version }, currency: lines.currency, total: lines.total, figures, closing: { sequence, hash } } as unknown as JsonObject;
-      const kept: Kept = { invoice, plan: { id: plan.id, version: plan.version }, madeAt: tenant.createdAt, figures, closing: { sequence, hash }, state: 'made', at: this.#now, told: null, entry: await this.#entry('billing.invoice.made', SYSTEM, data) };
+      const data = { invoice: id, tenantId: tenant.id, period, plan: { id: plan.id, version: plan.version }, currency: lines.currency, total: lines.total, figures: billed(figures), closing: { sequence, hash } } as unknown as JsonObject;
+      const kept: Kept = { invoice, plan: { id: plan.id, version: plan.version }, madeAt: tenant.createdAt, figures: billed(figures), closing: { sequence, hash }, state: 'made', at: this.#now, told: null, entry: await this.#entry('billing.invoice.made', SYSTEM, data) };
       await this.#put(kept, 0).then((held) => this.#recorded(held)).catch((error: unknown) => {
         // Another server made the same one, and goes on with it.
         if (!isConflict(error)) throw error;

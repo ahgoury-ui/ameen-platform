@@ -1,5 +1,7 @@
 /** Whatever sends invoices and takes money. It is given closed counts as lines and says what became of them; it never sees a customer of a tenant, and nothing here has a place for a card. Decision 0127. */
 
+import type { PlatformScope } from '../tenant/scope.js';
+
 export interface BillingCustomer {
   /** The tenant, by the id it has here. */
   readonly key: string;
@@ -47,7 +49,7 @@ export interface BillingPort {
    * Hands an invoice over. **Twice with the same id is once**: the second call changes nothing and
    * says how the first one stands. Rejects when it is not known whether it arrived.
    */
-  send(invoice: BillingInvoice): Promise<BillingState>;
+  send(scope: PlatformScope, invoice: BillingInvoice): Promise<BillingState>;
   /** How an invoice stands. `not_known` for one that never arrived. */
-  lookUp(id: string): Promise<BillingState>;
+  lookUp(scope: PlatformScope, id: string): Promise<BillingState>;
 }

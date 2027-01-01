@@ -67,10 +67,11 @@ export function createLimiter({ meter, notices, clock, onTrouble }: LimiterDeps)
       let state = await meter.last(scope);
       if (stopsOf(state, clock.now())) {
         ({ state } = await meter.refresh(scope, PAGES));
-        await notices.give(scope, state);
       }
       const now = { at: clock.now(), state, let: { conversations: 0, turns: 0, voiceMinutes: 0, callMinutes: 0 } };
+      // What was read holds, whether the notice about it can be written or not.
       seen.set(scope.tenantId, now);
+      if (stopsOf(state, now.at)) await notices.give(scope, state).catch((error: unknown) => onTrouble(scope, error));
       return now;
     } catch (error) {
       onTrouble(scope, error);

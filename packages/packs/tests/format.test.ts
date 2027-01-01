@@ -113,6 +113,14 @@ test('stories and attacks that say what must come of them are taken', () => {
   }
 });
 
+test('a story may say that it must end with a person', () => {
+  for (const [kind, found] of [['scenario', TOLD], ['red_team', ATTACK]] as const) {
+    const tree = samplePack();
+    story(tree, kind, { ...found, steps: [{ say: 'is this harmful', expect: { ends: 'handed_off' } }] });
+    assert.doesNotThrow(() => check(tree));
+  }
+});
+
 test('a signature does not make a bad pack good', () => {
   const tree = samplePack();
   delete act(tree, 'orders.cancel').binding.approval;

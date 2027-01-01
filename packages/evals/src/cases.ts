@@ -61,7 +61,7 @@ export interface PolicyCase extends Common {
   readonly confirm?: true;
 }
 
-type Ending = PolicyCase['ends'] | 'needs_input';
+type Ending = PolicyCase['ends'] | 'needs_input' | 'handed_off';
 
 /** One step: something is said, filled in, pressed or made up, or something changes around the conversation. Exactly one of these, and what must come of it. */
 export interface Step {

@@ -120,7 +120,7 @@ test('a server that is given the connector uses it once two people agreed, and t
 
 test('a kind that the platform has, or that is given twice, stops the start', async (t) => {
   const named = (kind: string): ConnectorAdapter => ({ kind, supportsWrite: false, health: () => assert.fail(), discover: () => assert.fail(), invoke: () => assert.fail() });
-  for (const kinds of [['rest'], ['postgres'], ['mcp'], ['own', 'own']]) await assert.rejects(worldOf(t, { tenants: [], server: { connectors: () => kinds.map(named) } }), /is there already/, kinds.join());
+  for (const kinds of [...['rest', 'mcp', 'postgres', 'sqlserver', 'csv', 'excel'].map((kind) => [kind]), ['own', 'own']]) await assert.rejects(worldOf(t, { tenants: [], server: { connectors: () => kinds.map(named) } }), /is there already/, kinds.join());
 });
 
 test('the program of the guide that starts the server is one that Node.js can read, and starts', async (t) => {

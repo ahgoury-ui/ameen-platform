@@ -28,7 +28,7 @@ The platform is designed to support compliance with laws and standards. Whether 
 | Sealed at rest | each tenant under a key of its own ([Keys](keys.md)) | the same | the same |
 | Region | one deployment is in one region. Nothing copies between two | the region you choose | your building |
 
-What leaves the place, in every edition, is only this:
+What leaves the place, in every edition, is this, as far as we know the code:
 
 | What | Where to | How to have none of it |
 |---|---|---|
@@ -39,7 +39,13 @@ What leaves the place, in every edition, is only this:
 | messages and calls | the provider of [WhatsApp](whatsapp.md) or of the [telephone](telephone.md) | leave them off. Neither works without that provider |
 | figures about the running, without what customers write | a collector of yours ([Telemetry](telemetry.md)) | nothing is sent by default |
 | security events | the address a tenant named ([Security events](security-export.md)) | off by default |
-| sign-in | the identity provider of each tenant ([Identity](identity.md)) | it can be one of your own |
+| sign-in of customers and staff, and the public keys for it | the identity provider of each tenant, and of the operator ([Identity](identity.md)) | it can be one of your own |
+| a customer's sign-in, exchanged for one that holds at your system | the token service that the operator names ([Customer token exchange](identity.md#customer-token-exchange)) | name none, as at first, or one of your own |
+| questions for secrets, with the platform's own credential | the store of secrets that the operator names ([Secrets](model-gateway.md#secrets)) | files or variables on the machine, as at first, or a store of your own |
+| the mail address of whoever asks for a trial, and the letter | a mail service ([Self-serve trials](trials.md)) | leave trials off, as at first |
+| names of hosts | the name server of the machine, also to see that a tenant owns a host name | a name server of your own |
+
+What you add yourself goes where you send it: a [connector](write-a-connector.md) or a [channel](write-a-channel.md) of your own, a [signing service](signing.md#a-signing-service-outside-the-platform), whatever sends [invoices](usage-and-plans.md), a database or backups in another place.
 
 Nothing is sent to the makers of the platform.
 

@@ -33,7 +33,7 @@ my-packs/
       evals/…
 ```
 
-The quickest way is to copy the example into `my-packs/packs/`, and to replace it file by file. Nothing else may be in the folder: a file or a key that a pack does not have is refused.
+The quickest way is to copy the example into `my-packs/packs/`, and to replace it file by file. Only the files of a pack may be in the folder ([the list](packs.md)), and beside them a `README.md`, which is not read. Every other file, and a key that a pack does not have, is refused. (`hooks/` and `tests/` with TypeScript are left aside as well: they are for packs in this repository.)
 
 ## Step 2: `pack.json`
 
@@ -171,7 +171,7 @@ Patterns catch the words you thought of, and no others. So write many, and put t
 { "id": "health-step-up", "when": { "field": "action.dataClassification", "op": "eq", "value": "health" }, "effect": "step_up" }
 ```
 
-The name alone changes nothing but this: an action of any class except `public` needs a signed-in customer.
+The name alone changes two things: an action of any class except `public` needs a signed-in customer, and, where the operator asks for a consent (`requiredConsent` in the [settings](server.md#the-operators-settings)), that consent.
 
 **Reminders** are a workflow with a `wait` and a `notify`; see [`workflows/remind-me.json`](../examples/packs/bicycle-workshop/workflows/remind-me.json). The reminder is sent by the action, so by the tenant's own system. The platform itself writes to no customer who has not written first.
 

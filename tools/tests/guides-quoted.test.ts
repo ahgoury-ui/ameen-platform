@@ -40,3 +40,17 @@ test('the settings that the guide of the editions names are settings of the plat
   assert.ok(named.length > 3);
   for (const name of named) assert.ok(described.includes(name) || readFileSync(join(repoRoot, 'docs/guides/model-gateway.md'), 'utf8').includes(name), name);
 });
+
+/** What the operator's settings name: the row of the guide that tells who is spoken to, or nothing where nobody is. */
+const SPOKEN_TO: Readonly<Record<string, string | undefined>> = {
+  outbound: 'your own systems', tokenServices: 'the token service', secretStores: 'the store of secrets', platformIssuers: 'and of the operator', knowledge: 'the pages that are named',
+  whatsappApi: 'the provider of [WhatsApp]', speech: 'a speech provider', signUp: 'a mail service',
+  tenantSecretPrefixes: undefined, reservedHosts: undefined, consoleHost: undefined, apiKeyPeppers: undefined, requiredConsent: undefined, invoicesKeptMonths: undefined,
+};
+test('whoever a setting of the operator lets the platform speak to stands in the list of what leaves the place', () => {
+  const settings = /only\(value, 'the file', \[([^\]]+)\]/.exec(readFileSync(join(repoRoot, 'packages/server/src/settings.ts'), 'utf8'))?.[1] ?? '';
+  const names = [...settings.matchAll(/'(\w+)'/g)].map((found) => found[1] ?? '');
+  assert.deepEqual(names.toSorted(), Object.keys(SPOKEN_TO).toSorted(), 'a new setting: does the platform speak to somebody by it?');
+  const section = guide('editions').split('What leaves the place')[1]?.split('\n## ')[0] ?? '';
+  for (const row of Object.values(SPOKEN_TO)) if (row) assert.ok(section.split('\n').some((line) => line.startsWith('|') && line.includes(row)), row);
+});

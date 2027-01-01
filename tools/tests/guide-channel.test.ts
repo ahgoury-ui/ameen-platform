@@ -8,9 +8,10 @@ import { test, type TestContext } from 'node:test';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { cryptoRegistry, tenantScope } from '@ameen/kernel';
+import { SecretValue, cryptoRegistry, tenantScope } from '@ameen/kernel';
 import type { ServerOptions } from '@ameen/server';
 import { createNotes } from '../../docs/examples/channel/notes.js';
+import { demoStaff } from '../lib/demo.mjs';
 import { send, type Answer } from '../lib/http-client.mjs';
 import { assertSame, scenario, webTalker, type Heard, type Talker } from './channel-scenario.js';
 import { repoRoot } from './helpers.js';
@@ -28,7 +29,7 @@ interface Notes {
   /** As the provider sends it. */
   note(text: string, more?: { readonly id?: string; readonly from?: string; readonly at?: number; readonly secret?: string; readonly tenant?: string }): Promise<Answer>;
   says(text: string, from?: string): Promise<string>;
-  digits(customer: string): Promise<string>;
+  digits(customer: string, claims?: Record<string, unknown>): Promise<string>;
   signIn(customer: string, from?: string): Promise<void>;
 }
 
@@ -49,7 +50,7 @@ async function notesOf(t: TestContext, server: Partial<ServerOptions> = {}): Pro
     assert.equal(answer.status, 200, answer.text);
     return String(answer.json.text);
   };
-  const digits: Notes['digits'] = async (customer) => String((await send(address, `${SHOP}.localhost`, '/notes/digits', { method: 'POST', token: world.token(SHOP, customer) })).json.digits);
+  const digits: Notes['digits'] = async (customer, claims = {}) => String((await send(address, `${SHOP}.localhost`, '/notes/digits', { method: 'POST', token: world.signIn.token(SHOP, customer, claims) })).json.digits);
   return {
     world, note, says, digits,
     async signIn(customer, from) {
@@ -128,6 +129,60 @@ test('whoever holds a telephone is nobody until the digits of the site say so; d
   // And it ends when they say so.
   assert.match(await notes.says('sign out'), /signed out/);
   assert.match(await notes.says(ASKED), /8 digits/);
+});
+
+test('digits are never worth a fresh proof of who it is, whatever the site had', async (t) => {
+  const notes = await notesOf(t);
+  const fresh = { acr: 'step_up' };
+  const { identity } = notes.world.server.modules;
+  await identity.issuers.put(scope, { ...notes.world.signIn.issuer(SHOP), stepUpAcr: ['step_up'] }, demoStaff('platform:demo-operator', SHOP, ['platform:owner']));
+  const who = await identity.authenticate(scope, { kind: 'bearer', token: new SecretValue(notes.world.signIn.token(SHOP, 'cust-1', fresh)) });
+  assert.equal(who.authLevel, 'step_up', 'on the site it is one');
+  await notes.says(ASKED);
+  assert.match(await notes.says(await notes.digits('cust-1', fresh)), /You are signed in/);
+  assert.deepEqual((await notes.world.ledger(SHOP, 'notes.signed_in')).map(({ data }) => data['level']), ['authenticated']);
+});
+
+test('a sign-in ends after an hour, also when that of the site goes on, and the next one who writes is nobody again', async (t) => {
+  let later = 0;
+  const notes = await notesOf(t, { clock: { now: () => Date.now() + later } });
+  await notes.says(ASKED);
+  assert.match(await notes.says(await notes.digits('cust-1', { exp: Math.floor(Date.now() / 1000) + 3 * 3600 })), /You are signed in/);
+  const passes = async (minutes: number): Promise<void> => {
+    later = minutes * 60_000;
+    // What the server does by itself every few seconds.
+    await notes.world.server.modules.mode.refresh();
+  };
+  await passes(55);
+  assert.match(await notes.says(ASKED), /DS-20417/);
+  assert.equal(await executed(notes, 'orders.track_order'), 1);
+  await passes(61);
+  assert.match(await notes.says(ASKED), /8 digits/);
+  assert.equal(await executed(notes, 'orders.track_order'), 1);
+});
+
+test('a consent is given to the text that was shown: when another took its place, that one is asked for', async (t) => {
+  const notes = await notesOf(t, { settings: { requiredConsent: ['service'] } });
+  const { consent } = notes.world.server.modules.trust;
+  const inForce = async (version: string, en: string): Promise<void> => {
+    await consent.draftVersion(scope, { purpose: 'service', version, texts: { en }, actor });
+    await consent.activateVersion(scope, { purpose: 'service', version, actor });
+  };
+  await inForce('1', 'We use what you write to answer you.');
+  await notes.says('what are your opening hours');
+  await inForce('2', 'We use what you write to answer you, and keep it for a year.');
+  assert.match(await notes.says('I agree'), /keep it for a year[\s\S]*write: I agree/);
+  assert.match(await notes.says('I agree'), /Thank you/);
+});
+
+test('what the channel says by itself is said again, word for word, when the same note comes again', async (t) => {
+  const notes = await notesOf(t);
+  await notes.signIn('cust-1');
+  const id = key();
+  const [first, again] = [await notes.note('sign out', { id }), await notes.note('sign out', { id })];
+  assert.match(String(first.json.text), /signed out/);
+  assert.equal(again.json.text, first.json.text);
+  assert.equal((await notes.world.ledger(SHOP)).filter(({ data }) => data['channel'] === 'notes').length, 1, 'and no turn was made of it');
 });
 
 test('without the consent that the operator demands nothing is done with what somebody writes, and the notice comes first', async (t) => {

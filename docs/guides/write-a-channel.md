@@ -133,7 +133,7 @@ You do nothing for the count. A turn names its channel, and the ledger and the [
 node --conditions=ameen-source --import tsx --test tools/tests/guide-channel.test.ts
 ```
 
-You see `pass 9`, `fail 0`.
+You see `pass 13`, `fail 0`.
 
 ## Step 9: run it
 

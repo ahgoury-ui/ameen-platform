@@ -83,6 +83,17 @@ test('a value that was asked for, and "cancel", are no new requests', async () =
   assert.equal(over.asked.length, asked);
 });
 
+test('a value that is typed is one as well, and a new request in its place is turned away while the question stays', async () => {
+  const { h, over } = limited();
+  await h.tell('cancel my order');
+  over.measure = 'turns';
+  const asked = over.asked.length;
+  assert.match((await h.tell(HOURS)).response.text, /cannot take new requests/);
+  assert.equal(over.asked.length, asked + 1);
+  assert.equal((await h.tell('ab-1002')).response.status, 'needs_confirmation');
+  assert.equal(over.asked.length, asked + 1, 'nobody was asked whether a value may be given');
+});
+
 test('it is asked once in a message: a question that was given up for a new request is not lost to a "no" that comes a moment later', async () => {
   let asked = 0;
   const h = harness({ runtime: { allowance: async () => ((asked += 1) <= 2 ? undefined : { measure: 'turns' }) } });
@@ -130,4 +141,20 @@ test('and one that was turned away is so once more, whatever the limit says by t
     assert.equal(h.requests.length, 0);
   }
   assert.ok(kept > 0);
+});
+
+test('whoever had to wait because a server stopped is on record as that, at whichever write it stopped, also when the answer was there and its record was cut down already', async () => {
+  let ended = 0;
+  for (let write = 5; write <= 14; write += 1) {
+    const h = harness();
+    h.storage.failAt = h.storage.writes + write;
+    const { response } = await h.tell(ORDER, { idempotencyKey: 'm-1' });
+    h.storage.failAt = undefined;
+    if (response.status !== 'failed') continue;
+    if (audits(h, 'runtime.turn.completed').length > 0 && audits(h, 'runtime.turn.failed').length === 0) ended += 1;
+    h.clock.advance(120_001);
+    await h.tell(HOURS, {}, h.node({ nodeId: 'node-2' }));
+    assert.equal(audits(h, 'runtime.turn.resumed').length, 1, `stopped at write ${write}`);
+  }
+  assert.ok(ended > 1, 'some had ended, and only the session was not given back');
 });

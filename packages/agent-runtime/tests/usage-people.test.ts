@@ -37,8 +37,8 @@ test('whoever asks for a person is handed over, whatever else the message says, 
   }
 });
 
-test('anything else is turned away, and told how a person is asked for; a complaint and a no to a person are not urgent', async () => {
-  for (const text of ['when are you open', 'this is terrible', "I don't want to talk to a person"]) {
+test('anything else is turned away, and told how a person is asked for; a complaint, a no to a person and a denied word of danger are not urgent', async () => {
+  for (const text of ['when are you open', 'this is terrible', "I don't want to talk to a person", 'not urgent at all: where is my order', 'what does the word urgent mean']) {
     const { options } = usedUp('conversations');
     const h = await caseBench(options);
     const { response } = await h.tell(text);

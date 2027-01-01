@@ -248,7 +248,11 @@ function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'identity
   return createAgentRuntime({
     storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId, telemetry: telemetry.port, erasures: trust.erasures, identity, outbound: whatsapp.outbound,
     platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName: (scope, request) => ({ [WHATSAPP]: whatsapp.nameOf, [CALL]: calls.nameOf }[request.channel.kind] ?? customerName)(scope, request), requiredConsent: settings.requiredConsent, onTurn: modelLife.noteTurn, proposals: modelLife.proposals,
-    allowance: async (scope, asked) => metering.limiter.turn(scope, asked).then((measure) => (measure === undefined ? undefined : { measure })),
+    // In a call the minutes are asked about here too: what goes to people when they are used up is the engine's to say.
+    allowance: async (scope, asked) => {
+      const measure = (await metering.limiter.turn(scope, asked)) ?? (asked.channel === CALL && (await metering.limiter.calls(scope)) ? 'callMinutes' : undefined);
+      return measure === undefined ? undefined : { measure };
+    },
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
   });

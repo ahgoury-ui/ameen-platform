@@ -91,6 +91,9 @@ function routeByRule(view: PackView, text: Matcher, after?: 'rules' | 'patterns'
   return undefined;
 }
 
+/** Where each rule that fits would place the text, in their order, whichever of them decides. */
+export const everyRule = (view: PackView, text: Matcher): Route[] => view.rules.flatMap((rule) => placeOfRule(view, text, rule) ?? []);
+
 /** Where the rules behind this one would place the text, in their order. */
 export function rulesAfter(view: PackView, text: Matcher, ruleId: string): Route[] {
   const at = view.rules.findIndex(({ id }) => id === ruleId);

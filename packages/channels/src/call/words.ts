@@ -7,6 +7,7 @@ const WORDS = {
   agree: { en: 'If you agree, and to go on in English, press {key}.', ar: 'إذا كنت موافقاً وللمتابعة بالعربية، اضغط {key}.' },
   notAgreed: { en: 'You did not agree, so nothing was listened to, and this call ends here. You can also write to us on our site.', ar: 'لم توافق، ولذلك لم نستمع إلى أي شيء، وتنتهي المكالمة هنا. يمكنك أيضاً مراسلتنا عبر موقعنا.' },
   welcome: { en: 'Thank you. For a person press 0, to hear something again press star, and to sign in press 9. What can I do for you?', ar: 'شكراً لك. للتحدث إلى موظف اضغط 0، ولإعادة ما قيل اضغط النجمة، ولتسجيل الدخول اضغط 9. كيف يمكنني مساعدتك؟' },
+  onlyPerson: { en: 'Thank you. The assistant cannot take new requests at the moment. For a person press 0, or say what is urgent. To hear this again press star.', ar: 'شكراً لك. لا يمكن للمساعد استقبال طلبات جديدة في الوقت الحالي. للتحدث إلى موظف اضغط 0، أو قل ما هو عاجل. ولإعادة ما قيل اضغط النجمة.' },
   yesNo: { en: 'On the telephone: press 1 for yes, or 2 for no.', ar: 'على الهاتف: اضغط 1 للموافقة أو 2 للرفض.' },
   howToSignIn: {
     en: 'Sign in on our site, open the chat there, and choose “I am on the telephone”. It shows 8 digits. Press them on your telephone now. Do this only because you called us yourself, and never tell anybody the digits.',

@@ -8,7 +8,7 @@ import { SHOP, checked, early, givePlan, monthOf, planWith, toNextMonth, tokenOf
 import { soundOf, turnOn, voiceTalker } from './voice-kit.js';
 import { said, type Lines } from './whatsapp-kit.js';
 
-const USED_UP = /cannot take new requests at the moment.*already can still be finished.*member of staff/;
+const USED_UP = /cannot take new requests at the moment.*already can still be finished.*member of staff.*I want to talk to a person/;
 /** From now on nothing new: less is included than was used already. */
 const nothingMore = async (world: Lines, measures: JsonObject = { turns: { included: 0, above: 'stop' } }): Promise<void> => {
   await givePlan(world, planWith('sandbar', { fee: '0', measures }), monthOf(world.now()));
@@ -47,6 +47,25 @@ test('a new request is turned away in words on every channel, a question that wa
   assert.match((await world.say(SHOP, fresh, 'where is my order DS-20417', { token: next })).json.text, USED_UP, 'a plan with nothing in it');
   await givePlan(world, planWith('sandbar', { fee: '0', measures: { turns: { included: 1, above: 'stop' } } }), monthOf(world.now()));
   assert.equal((await world.say(SHOP, fresh, 'where is my order DS-20417', { token: next })).json.status, 'answered');
+});
+
+test('with a plan that includes nothing a person can be asked for on every channel, and what is stolen goes to one; the rest of the message is not answered', async (t) => {
+  const world = await early(t);
+  await world.twoPeople(SHOP, 'demo-admin', 'demo-privacy', '/handoff/changes', { settings: QUEUES, version: 0 });
+  await nothingMore(world, { turns: { included: 0, above: 'stop' }, conversations: { included: 0, above: 'stop' } });
+  const before = (await world.ok(SHOP, 'demo-business', '/plan')).figures;
+  const token = tokenOf(world);
+  const written = async (text: string, who = token): Promise<any> => (await world.say(SHOP, await world.session(SHOP, who), text, { token: who })).json;
+  const person = await written('where is my order DS-20417 and I want to talk to a person');
+  assert.equal(person.status, 'handed_off', person.text);
+  assert.doesNotMatch(person.text, /DS-20417/);
+  assert.equal((await written('my parcel was stolen', tokenOf(world, 'cust-2'))).status, 'handed_off');
+  assert.match(said(await world.write(world.simulator.phone('971500000009', 'AE.ninth'), 'أريد التحدث إلى موظف')), /خدمة العملاء|قائمة|الانتظار/);
+  assert.match((await written('when are you open', tokenOf(world, 'cust-3'))).text, USED_UP);
+  const { figures } = await world.ok(SHOP, 'demo-business', '/plan');
+  assert.deepEqual([figures.turns - before.turns, (await world.ledger(SHOP, 'runtime.limit.passed')).length], [3, 3], 'and they are counted');
+  assert.equal((await world.outcomes(SHOP, 'orders.get_order')).length, 0, 'nothing was looked up');
+  assert.equal((await world.ok(SHOP, 'demo-desk', '/cases')).items.length, 3);
 });
 
 test('a request that waits for a person is kept, both sides go on with it, and an erasure, an export and the kill switch work', async (t) => {

@@ -44,6 +44,8 @@ export interface TalkDeps {
   readonly notices: (scope: TenantScope) => Promise<readonly { readonly locale: string; readonly text: string }[]>;
   /** The currencies its packs count in: beside them a number is a sum, however it is written. */
   readonly currenciesOf: (scope: TenantScope) => Promise<ReadonlySet<string>>;
+  /** Whether the minutes that the plan of the tenant includes are used up. */
+  readonly usedUp: (scope: TenantScope) => Promise<boolean>;
   /** Writes down that somebody agreed, before anything is listened to. */
   readonly onAgreed: (scope: TenantScope, key: string, locale: string) => Promise<void>;
 }
@@ -107,7 +109,7 @@ export class Talk {
     const chosen = caught.kind === 'keys' ? (await this.#deps.notices(scope))[Number(caught.keys) - 1] : undefined;
     if (chosen) {
       await this.#deps.onAgreed(scope, key, chosen.locale);
-      const say = [sentence('welcome', chosen.locale)];
+      const say = [sentence((await this.#deps.usedUp(scope)) ? 'onlyPerson' : 'welcome', chosen.locale)];
       return { say, patch: { agreed: true, locale: chosen.locale, said: say } };
     }
     if (call.asked >= NOTICE_TWICE) return { say: (await this.#deps.notices(scope)).map(({ locale }) => sentence('notAgreed', locale)), ends: true };
@@ -149,6 +151,8 @@ export class Talk {
     // This tenant talks to nobody it does not know: that is said, and how to change it.
     if (!caller) return this.#howToSignIn(call);
     const response = await this.#run(scope, step, input, caller);
+    // Nothing new is taken, nothing is open in this call, and its own minutes are over: it ends. Where only the turns are, the line can still ask for a person.
+    if (response.error?.code === ErrorCodes.BUDGET_EXHAUSTED && !call.question && !call.value && !call.person && (await this.#deps.usedUp(scope))) return { say: [sentence('usedUp', locale)], ends: true };
     const own = await this.#deps.currenciesOf(scope);
     const { parts, whole } = spokenOf(response, 'telephone', own);
     const question = questionIn(response);

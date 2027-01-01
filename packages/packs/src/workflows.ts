@@ -99,6 +99,7 @@ export function checkFormat(content: PackContent, issues: Issues): void {
     if (notifies && format < 3) late(id, 'notifies is');
     if (handsOver !== undefined && format < 3) late(id, 'handsOver is');
   }
+  for (const { id, urgent } of content.routing) if (urgent && format < 3) late(`rule ${id}`, 'urgent is');
   for (const flow of content.workflows) {
     for (const step of flow.steps) if (format < 3 && FORMAT_3.has(step.kind)) late(`workflow ${flow.id} step ${step.id}`);
     if (format < 3) continue;

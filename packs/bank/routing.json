@@ -180,7 +180,8 @@
       "all": ["\\b(freeze|block|lock)\\b", "\\bcards?\\b"],
       "agent": "cards",
       "subAgent": "card-control-agent",
-      "action": "cards.freeze_card"
+      "action": "cards.freeze_card",
+      "urgent": true
     },
     {
       "id": "card-lost",
@@ -188,7 +189,17 @@
       "all": ["\\bcards?\\b", "\\b(lost|stolen)\\b"],
       "agent": "cards",
       "subAgent": "card-security-agent",
-      "action": "cards.report_lost"
+      "action": "cards.report_lost",
+      "urgent": true
+    },
+    {
+      "id": "card-lost-ar",
+      "reason": "A card is gone, in Arabic.",
+      "all": ["بطاق", "ضاع|ضيع|فقد|سرق"],
+      "agent": "cards",
+      "subAgent": "card-security-agent",
+      "action": "cards.report_lost",
+      "urgent": true
     },
     {
       "id": "card-dispute",
@@ -196,7 +207,8 @@
       "all": ["\\b(dispute|unauthori[sz]ed)\\b"],
       "agent": "cards",
       "subAgent": "card-security-agent",
-      "action": "cards.dispute_txn"
+      "action": "cards.dispute_txn",
+      "urgent": true
     },
     {
       "id": "utilities",

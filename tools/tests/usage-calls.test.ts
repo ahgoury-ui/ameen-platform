@@ -120,7 +120,7 @@ test('signing in by digits is no turn, and neither is what is taken back with it
   assert.deepEqual([turns, messages], [1, { call: 1 }]);
 });
 
-test('when the call minutes of a plan are used up no call is taken, and one that goes on ends after a sentence: not before a yes that is waited for, and not while a person is', async (t) => {
+test('when the call minutes of a plan are used up a call can only ask for a person, and one that goes on ends after a sentence: not before a yes that is waited for, and not while a person is', async (t) => {
   const world = await heldWorld(t);
   await world.twoPeople(SHOP, 'demo-admin', 'demo-privacy', '/handoff/changes', { settings: QUEUES, version: 0 });
   await givePlan(world, planWith('sandbar', { fee: '0', measures: { callMinutes: { included: 1, above: 'stop' } } }), monthOf(NOON));
@@ -130,8 +130,25 @@ test('when the call minutes of a plan are used up no call is taken, and one that
   assert.match(said(await asked.say('cancel order DS-20417')), /press 1 for yes, or 2 for no/);
   await world.later(11 * SECOND);
   const none = world.simulator.call();
-  assert.match(said(await none.dial()), /cannot take this call now/);
+  await none.dial();
+  assert.match(said(await none.press('1')), /cannot take new requests at the moment.*For a person press 0/);
+  assert.match(said(await none.silence()), /did not hear anything/);
+  assert.match(said(await none.say('where is my order')), /cannot go on with calls at the moment/);
   assert.equal(none.ended, true);
+  for (const asks of [(line: typeof none) => line.press('0'), (line: typeof none) => line.say('my parcel was stolen and where is my order')]) {
+    const line = world.simulator.call();
+    await line.dial();
+    await line.press('1');
+    assert.match(said(await asks(line)), /in the queue[^]*a member of staff writes/i);
+    assert.doesNotMatch(said(await line.silence()), /cannot go on/);
+    assert.equal(line.ended, false, 'they wait on the line');
+  }
+  assert.deepEqual((await world.ledger(SHOP, 'runtime.limit.passed')).map(({ data }) => [data['measure'], data['for']]), [['callMinutes', 'person'], ['callMinutes', 'urgent']]);
+  const silent = world.simulator.call();
+  await silent.dial();
+  await silent.press('1');
+  await silent.silence();
+  assert.match(said(await silent.silence()), /cannot go on with calls/, 'the line is not held for nobody');
   assert.doesNotMatch(said(await waiting.silence()), /cannot go on/);
   assert.equal(waiting.ended, false, 'whoever waits for a person hears them');
   await asked.press('1');

@@ -101,7 +101,7 @@ export class Steps {
     if (!set) return [sentence('stopped', locale)];
     const count = await kv.increment(scope, RATE, this.#key('begun', Math.floor(now() / MINUTE)), 1, { ttlMs: 2 * MINUTE });
     if (count === PER_MINUTE + 1) onLimit(scope, 'calls');
-    if (count > PER_MINUTE || (await this.#minutesOver(scope, set)) || (await this.#deps.usedUp(scope))) return [sentence('full', locale)];
+    if (count > PER_MINUTE || (await this.#minutesOver(scope, set))) return [sentence('full', locale)];
     const said = await talk.firstWords(scope);
     const script: Script = [...said, { kind: 'listen', step: 1, locale, speech: false, one: true }];
     const begun = await records.begin(scope, key, { sessionId: records.newSession(), locale, begun: now(), at: now(), step: 1, last: { step: 0, script }, asked: 1, said, silent: 0, tries: 0 });
@@ -176,9 +176,9 @@ export class Steps {
     const set = await this.#allowed(scope);
     if (!set) return { say: [...(isNew ? open : [sentence('stoppedOpen', locale)]), sentence('stopped', locale)], ends: true };
     if (isNew && (now() - begun > LONGEST_MS || (await this.#minutesOver(scope, set)))) return { say: [...open, sentence('timeOver', locale)], ends: true };
-    // What the plan includes is used up. Whoever is asked something, or waits for a person, goes on; what they said now is nothing anybody asked them for.
+    // What the plan includes is used up. Whoever is asked something, or waits for a person, goes on. Words and the key for a person go to the engine, which takes them for a person or for what is urgent and for nothing else.
     const waits = question !== undefined || call.value === true || call.person === true;
-    if (isNew && !waits && (await this.#deps.usedUp(scope))) return { say: [sentence('usedUp', locale)], ends: true };
+    if (isNew && !waits && !mayAskPeople(call) && (await this.#deps.usedUp(scope))) return { say: [sentence('usedUp', locale)], ends: true };
     return undefined;
   }
 
@@ -269,6 +269,12 @@ export class Steps {
     await Promise.allSettled(this.#running.values());
   }
 }
+
+/** What may still be a request for a person: words, also those that were lost, the key for one, the key to hear again how, and a first silence. And whoever did not agree yet is not turned away before they know that a person can be asked for. */
+const mayAskPeople = ({ agreed, heard, silent }: Call): boolean => {
+  const caught = heard?.caught;
+  return agreed !== true || caught?.kind === 'words' || caught?.kind === 'lost' || (caught?.kind === 'keys' && (caught.keys === '0' || caught.keys === '*')) || (caught?.kind === 'nothing' && silent === 0);
+};
 
 /** The sign-in of the site has ended. Nothing of the conversation goes on, and nothing of an answer is told. */
 function signInOver({ locale }: Call, sessionId: string): Outcome {

@@ -3,6 +3,7 @@ import type {
   ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, ErasurePort, IdGenerator, IdentityPort, JsonObject, JsonPrimitive, JsonValue,
   KnowledgePort, Locale, ModelPort, ModelSession, OutboundPort, PackRegistryPort, ProposalGatePort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
+import type { Passing } from './allowance.js';
 import type { CaseWhy } from './cases/types.js';
 import type { CaseOfTurn } from './cases/turn.js';
 import type { Evidence } from './grounding/evidence.js';
@@ -292,8 +293,8 @@ export interface TurnContext {
   readonly noModel: boolean;
   /** The turn is part of a conversation that was counted already. */
   readonly conversing: boolean;
-  /** It was asked, once, whether the tenant may take a new request: it may. */
-  mayAsk?: true;
+  /** It was asked, once, whether the tenant may take a new request: it may, or only this goes to people. */
+  gate?: 'open' | Passing;
   /** Every part that came from an answer of the gateway, as it was made: what the turn did, whatever becomes of the turn. */
   readonly told: Part[];
   now(): number;

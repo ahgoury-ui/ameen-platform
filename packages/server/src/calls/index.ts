@@ -121,7 +121,7 @@ export function createCalls(deps: CallsDeps): Calls {
   const records = createRecords({ kv, keys, crypto, now });
   const codes = createCodes({ kv, keys, crypto, records, erasures, consent, requiredConsent, now, onOver: note.codesOver });
   const talk = new Talk({
-    runtime: { run: (scope, request) => runtime().run(scope, request), stream: (scope, request) => runtime().stream(scope, request), messages: (scope, asked) => runtime().messages(scope, asked) }, codes, records, onAgreed: note.agreed,
+    runtime: { run: (scope, request) => runtime().run(scope, request), stream: (scope, request) => runtime().stream(scope, request), messages: (scope, asked) => runtime().messages(scope, asked) }, codes, records, usedUp: deps.usedUp, onAgreed: note.agreed,
     stranger: (scope) => strangerOf(identity, scope), currenciesOf: (scope) => currenciesOf(packs, scope),
     notices: (scope) => Promise.all(languagesOf(currentTenant()).map(async (locale) => ({ locale, text: String((await noticeOf(packs, scope, locale))['text']) }))),
   });

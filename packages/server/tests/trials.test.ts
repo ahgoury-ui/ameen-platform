@@ -5,11 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { Outbound } from '@ameen/action-gateway';
-import { SecretValue, cryptoRegistry, platformScope, type SecretRef } from '@ameen/kernel';
+import { SecretValue, cryptoRegistry, platformScope, tenantScope, type PlatformConfig, type SecretRef, type Tenant, type TenantId } from '@ameen/kernel';
+import { MemoryStore } from '@ameen/store';
+import { servedTenants } from '../src/models.js';
 import { parseOperatorSettings } from '../src/settings.js';
-import { trialAt, trialCookie } from '../src/trials/door.js';
+import { isServedAt, trialAt, trialCookie } from '../src/trials/door.js';
+import { signUpOf } from '../src/trials/index.js';
 import { createMailDirectory, createMailPost } from '../src/trials/mail.js';
 import { closedToTrials } from '../src/trials/outbound.js';
+import { createTrialSignIn } from '../src/trials/sign-in.js';
 
 const SIGN_UP = { host: 'try.demo.example', trials: 'trials.demo.example', packs: ['generic'], mail: { url: 'https://mail.demo.example/send', credentialRef: 'env://MAIL_KEY', from: 'trials@demo.example' } };
 const parse = (signUp: object, more: object = {}) => parseOperatorSettings(JSON.stringify({ signUp, ...more }), ['env']).signUp;
@@ -78,4 +82,45 @@ test('the host of a trial is worked out from its name alone, and its cookie is f
   for (const host of [`${id}.demo.example`, `x.${id}.trials.demo.example`, `demo-shop.trials.demo.example`, 'trials.demo.example', `${id}.trials.demo.example.evil.example`, `${id}.xtrials.demo.example`]) assert.equal(trialAt(host, 'trials.demo.example'), undefined, host);
   assert.equal(trialAt(`${id}.trials.demo.example`, undefined), undefined);
   assert.equal(trialCookie(`${id}.trials.demo.example`, true, 'word'), '__Host-ameen_trial=word; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200; Secure');
+});
+
+const trialOf = (id: string, more: Partial<Tenant> = {}): Tenant => ({ id, status: 'active', trial: { endsAt: '2027-01-15T00:00:00.000Z' }, ...more }) as Tenant;
+const ONE = 'trial-abcdefghijklmnop';
+const TWO = 'trial-ponmlkjihgfedcba';
+
+test('the sign-in of a trial is asked for that trial alone and ends with it, whoever asks for it and however', async () => {
+  let now = Date.parse('2027-01-14T23:00:00.000Z');
+  const clock = { now: () => now };
+  const signIn = createTrialSignIn({ storage: new MemoryStore({ clock }).storage, crypto: cryptoRegistry, clock });
+  const scope = tenantScope(ONE);
+  const word = (await signIn.enter(scope, await signIn.hand(scope)))?.word ?? '';
+  const ask = (tenant: Tenant, where = scope, text = word) => signIn.authenticate(tenant, where, { kind: 'bearer', token: new SecretValue(text) }, 'staff');
+  assert.equal((await ask(trialOf(ONE))).expiresAt, '2027-01-15T00:00:00.000Z', 'not longer than the trial');
+  const { trial: _trial, ...plain } = trialOf(ONE);
+  for (const [tenant, where] of [[trialOf(TWO), scope], [trialOf(ONE), tenantScope(TWO)], [trialOf(TWO), tenantScope(TWO)], [plain as Tenant, scope], [trialOf('demo-shop'), scope]] as const) await assert.rejects(ask(tenant, where), { code: 'unauthenticated' }, tenant.id);
+  await assert.rejects(signIn.hand(tenantScope('demo-shop')), { code: 'unauthenticated' });
+  now += 61 * 60_000;
+  await assert.rejects(ask(trialOf(ONE)), { code: 'unauthenticated' });
+});
+
+test('a host of a trial serves that trial, and no trial is served anywhere else', () => {
+  const clock = { now: () => Date.parse('2027-01-02T00:00:00.000Z') };
+  const { trial: _trial, ...plain } = trialOf(ONE);
+  const at = (tenant: unknown, trial?: string): boolean => isServedAt(tenant as Tenant, trial as TenantId | undefined, clock);
+  assert.deepEqual([at(trialOf(ONE), ONE), at(trialOf(ONE)), at(trialOf(ONE), TWO), at(plain, ONE), at(plain), at({ id: 'demo-shop' }), at({ id: 'demo-shop' }, ONE)], [true, false, false, false, false, true, false]);
+});
+
+test('production takes no directory for letters and no port, and no pack without a first question is offered', () => {
+  const deps = { outbound: {} as Outbound, secrets: { resolve: async () => new SecretValue('x') }, packs: [] };
+  const of = (signUp: object, environment: string) => () => signUpOf(parseOperatorSettings(JSON.stringify({ signUp }), ['env']), { ...deps, config: { environment, model: { provider: 'mock' } } as PlatformConfig });
+  assert.throws(of({ ...SIGN_UP, mail: { directory: './letters' } }, 'production'), /a directory sends nothing/);
+  assert.throws(of({ ...SIGN_UP, port: 8080 }, 'production'), /one's own computer/);
+  assert.throws(of({ ...SIGN_UP, port: 'own' }, 'production'), /one's own computer/);
+  assert.throws(of({ ...SIGN_UP, mail: { directory: './letters' }, port: 8080 }, 'development'), /names generic, which is not loaded or names no first question/);
+});
+
+test('a new model is judged by the traffic of customers, and not by somebody who looks around', async () => {
+  const items = [{ id: 'demo-shop', status: 'active' }, trialOf(ONE), { id: 'demo-bank', status: 'suspended' }] as Tenant[];
+  const tenants = { list: async () => ({ items }) } as unknown as Parameters<typeof servedTenants>[0]['platform']['tenants'];
+  assert.deepEqual((await servedTenants({ platform: { tenants } })).map(({ id }) => id), ['demo-shop']);
 });

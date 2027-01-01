@@ -48,7 +48,7 @@ Beside it, for what does not come by a route: the guard for outgoing requests re
 
 `pointer → place → record → tenant → plan → rules → models → in service → done`, each written over what was there and looked up first, so that whoever comes later goes on from the same point: the same person who presses again, or another server. The pointer leads from a keyed digest of the address to the id, and only one can be written: two clicks on two servers make one trial. What nobody went on with for ten minutes is cleaned up by the caretaker, and so is a trial without a record. A tenant is out of service until the last step but one.
 
-Places are names in one record, so "at most 50" holds exactly, also for servers that count at the same time.
+Places are names in one record, so "at most 50" holds exactly, also for servers that count at the same time. A place without a record is freed after ten minutes, so the place is asked for once more when the record is written: a server that stood still in between would otherwise have a trial too many.
 
 ## Its end
 

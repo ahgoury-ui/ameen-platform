@@ -74,6 +74,22 @@ test('with no days of warning there is no letter about the end, also not in the 
   assert.equal((await world.letters()).length, 1, 'the link and nothing else');
 });
 
+test('a trial of which the platform has no record, as a stopped server may leave it, is ended and erased like any other', async (t) => {
+  const world = await trialWorld(t);
+  const id = await world.trial();
+  const { documents } = world.server.modules.store.storage;
+  await documents.delete(tenantScope(PLATFORM), 'control.trials', id);
+  await world.later(5 * MINUTE);
+  await tend(world);
+  assert.equal(await statusOf(world, id), 'active', 'not before somebody had the time to go on with it');
+  for (let round = 0; round < 3; round += 1) {
+    await world.later(16 * MINUTE);
+    await tend(world);
+  }
+  assert.deepEqual(await world.left(), NOTHING);
+  assert.equal(await world.kept(id), '[]');
+});
+
 test('the operator ends one at once, finds one by its address, and both are on record without it', async (t) => {
   const world = await trialWorld(t);
   const id = await world.trial();

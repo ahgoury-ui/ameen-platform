@@ -211,6 +211,8 @@ for (const how of ['before', 'after'] as const) {
         await world.server.stop();
         break;
       }
+      // Whatever was written by then: it is in service with all of it or not at all.
+      for (const id of (await world.left()).tenants) if ((await tenantOf(world, id)).status === 'active') await isWhole(world, id);
       const isDone = (await onPlatform(world, 'platform.trial.opened')).length > 0 && (await world.left()).tenants.length === 1 && (await tenantOf(world, (await world.left()).tenants[0] as string)).status === 'active';
       for (let round = 0; round < 3; round += 1) {
         await world.later(16 * MINUTE);
@@ -226,6 +228,32 @@ for (const how of ['before', 'after'] as const) {
     }
   });
 }
+
+test('what one server makes and another gives up as left over is open and whole, or gone: never served in part, whichever write that comes between', async (t) => {
+  const store = stoppingStore();
+  const world = await trialWorld(t, { server: { wrapStore: store.wrapStore }, signUp: { atOnce: 500, perDay: 500, mailsPerDay: 10_000 } });
+  const seen = new Set<string>();
+  for (let at = 0; ; at += 1) {
+    await world.signsUp(`one${at}@visitors.example`);
+    const code = await world.code();
+    const before = new Set((await world.left()).tenants);
+    let is = '';
+    const reached = await store.meanwhile(at, async () => {
+      await world.later(11 * MINUTE);
+      await world.trials.tend(() => false);
+    }, async () => void ({ is } = await world.trials.open(code, 'browser-one')));
+    const made = (await world.left()).tenants.filter((id) => !before.has(id));
+    for (const id of made) assert.equal((await tenantOf(world, id)).status === 'active', is === 'open', `at write ${at}: ${is}`);
+    if (is === 'open') assert.deepEqual(await Promise.all(made.map((id) => typesIn(world, id, 'metering.plan.set'))), [1]);
+    seen.add(is);
+    if (!reached) break;
+  }
+  assert.deepEqual([...seen].sort(), ['gone', 'open']);
+  await world.later(16 * MINUTE);
+  for (let round = 0; round < 2; round += 1) await world.trials.tend(() => false);
+  const { records, places, addresses, tenants } = await world.left();
+  assert.deepEqual([places, addresses, tenants.length], [records, records, records], 'nothing of what was given up is left');
+});
 
 test('off until two people open it with a plan that stops something; one closes it, and what was asked before does not open it again', async (t) => {
   const world = await trialWorld(t, { open: false });

@@ -121,6 +121,8 @@ class SignUps {
       const after = (await trust.ledger.read(platformScope(), { limit: 1 })).bounds.last;
       await records.add(id, { state: 'making', who, address, pack, locale, plan: way.value.plan, madeAt: at, touchedAt: at, endsAt: new Date(clock.now() + settings.days * DAY_MS).toISOString(), after });
     }
+    // A place without a record is taken for left over after a while. Whoever was slow in between asks for one again.
+    if (!(await places.take(id, settings))) return { is: 'full' };
     // Written once more if it was let go of because there was no place a moment ago.
     if ((await addresses.give(who, id)) !== id || !(await links.leadsTo(code, id))) return { is: 'gone' };
     return (await makeTrial(this.#deps, settings, { book: this.#book, catalogue: this.#parts.kinds.catalogue }, id)) ? { is: 'open', id } : { is: 'gone' };

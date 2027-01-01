@@ -63,6 +63,13 @@ test('the pages: opening a link does nothing, each says what it is for, and a fo
   assert.equal((await visitor.go(SIGN_UP_HOST, `/sign-up/open?code=${code}`)).text.includes(ADDRESS), true);
   assert.equal((await visitor.press(SIGN_UP_HOST, '/sign-up/open', { code, lang: 'en' }, { origin: 'https://www.demo-shop.example' })).status, 403);
 
+  // The page speaks the language of the letter it was opened from, unless somebody chose another there.
+  const english = { headers: { 'accept-language': 'en' } };
+  await visitor.press(SIGN_UP_HOST, '/sign-up', { address: 'second@visitors.example', pack: 'bank', lang: 'ar' });
+  const arabic = `/sign-up/open?code=${await world.code()}`;
+  assert.match((await visitor.api(SIGN_UP_HOST, arabic, english)).text, /dir="rtl"/);
+  assert.match((await visitor.api(SIGN_UP_HOST, `${arabic}&lang=en`, english)).text, /lang="en"/);
+
   const opened = await visitor.press(SIGN_UP_HOST, '/sign-up/open', { code, lang: 'en' });
   assert.equal(opened.status, 303);
   assert.match(String(opened.headers.location), new RegExp(`^http://trial-[a-z2-7]{16}\\.${TRIALS.replace('.', '\\.')}/trial/enter\\?word=[\\w-]{43}&lang=en$`));

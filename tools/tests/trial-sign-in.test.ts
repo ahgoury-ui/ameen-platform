@@ -108,6 +108,8 @@ test('no route that changes something or gives out a file is open to a trial, wh
   const open = routes.filter(mayInTrial).filter(({ method }) => method !== 'GET').map(({ method, path }) => `${method} ${path}`);
   assert.deepEqual(open.sort(), ['POST /audit/verify', 'POST /conversations/search', 'PUT /switches']);
   assert.deepEqual(routes.filter(mayInTrial).filter(({ file }) => file !== undefined), []);
+  // One that only reads and gives a file, as somebody may add.
+  assert.deepEqual([mayInTrial({ method: 'GET', writes: false, file: 'text/csv' }), mayInTrial({ method: 'GET', writes: false })], [false, true]);
 
   const tenant = (await store.platform.tenants.get(platformScope(), tenantScope(inside.id).tenantId))?.tenant as Tenant;
   const scope = tenantScope(inside.id);

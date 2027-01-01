@@ -295,6 +295,15 @@ test('a page may suggest a first question: it stands in the field, is not sent f
   assert.equal(field.value, '');
 });
 
+test('a question that a page suggests late leaves what somebody began to write', async () => {
+  const { page, chat } = await chatOf([json({})]);
+  const [field] = page.all('textarea');
+  assert.ok(field);
+  field.value = 'my own words';
+  await chat.start('en', 'Where is my order?');
+  assert.equal(field.value, 'my own words');
+});
+
 test('the script tag: a button, a frame of the chat host, and a token for that host only', async () => {
   const source = stripTypeScriptTypes(readFileSync(fileURLToPath(new URL('../src/widget.ts', import.meta.url)), 'utf8'), { mode: 'transform' });
   const document = new FakeDocument();

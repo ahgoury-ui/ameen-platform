@@ -41,8 +41,8 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 |---|---|---|---|---|---|
 | WP17 | Rules, workflows, human handoff | Opus | Fable | done 2026-12-31: part A (rules editor, effect of a change), part B (workflows), part C (handoff) | |
 | WP18 | WhatsApp and voice | Opus | Fable | done: part A (WhatsApp), part B (voice in the browser, the telephone) | 2027-01-01 |
-| WP19 | Product surface | Opus | Fable | part A (usage, plans, limits, billing port) done 2027-01-01; part B (sign-up) done 2027-01-01; part C (guides) being written on `wp-19c-guides` | |
-| WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
+| WP19 | Product surface | Opus | Fable | done: part A (usage, plans, limits, billing port), part B (sign-up), part C (editions, guides for authors) | 2027-01-01 |
+| WP20 | Fourth industry: clinic pack | Opus | Fable | not started; on hold by the owner since 2027-01-01 | |
 
 ## Phase D — Frontier (built when a customer asks)
 
@@ -86,10 +86,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 18. **Before customers call (WP18 part B)** (`docs/guides/telephone.md`): an account with a telephone provider in the business's name, a number, its key put where the secrets of the tenant lie, an agreement on personal data, and a look at what each country asks of automated and recorded calls. Then calls from real telephones in English and Arabic: nothing has been tried on a real line, neither the time between keys nor how surely words are heard. Decided on 2027-01-01: after WP19 a small adapter for Telnyx, where the owner has an account, and one real call with made-up customers.
 19. **Before anybody is charged (WP19 part A)** (`docs/guides/usage-and-plans.md`): your plans with your amounts after the first pilots (those in the repository are made up), who sends invoices and how (the platform makes them and hands them to a port; no payment company is connected), what tax and accounting law asks of them, how many months they are kept.
 20. **Before strangers sign up (WP19 part B)** (`docs/guides/trials.md`): a host of its own for the trials with a certificate for the names under it, a mail service that takes letters over HTTPS with its key where the platform's secrets lie, the days and limits you want, a privacy notice for the page, and two people to open it. One person closes it at once.
+21. **Measure a restore before a pilot** (`docs/guides/editions.md`, WP19 part C): the architecture asks for recovery objectives for each edition. What can be lost is known; how long it takes to be back was never measured, because it depends on the place and the amount of data.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP19, part C — editions and guides for authors — done 2027-01-01
+
+- **Written:** `editions.md` (cloud, dedicated, private: who does what, what leaves the place, what was tried and what not), `write-a-pack.md`, `write-a-connector.md`, `write-a-channel.md`, each of the three with a small complete example under `docs/examples` that tests build and use by the steps of the guide. What the guides quote is held equal to the files.
+- **Built for authors:** the server takes connectors of one's own at start, never in the place of a built-in one; a contract test for connectors; demo tenants come from the packs.
+- **Decisions:** 0129.
+- **Review:** Fable, two rounds. Round 1: "fit to merge", 5 small ones (behaviours of the example channel without a test, a list in the editions that was not whole, two sentences), all corrected. The reviewer wrote a pack of its own by the guide, step by step. Round 2 confirmed them on `ffb0f07`.
+- **Checks:** GitHub nine of nine jobs on `ffb0f07` (5,530 passed, 0 failed, 1 skipped, PostgreSQL included). On the laptop a full verify of `72c5632`, before the corrections to tests and guides: 5,123 tests and 79 browser tests passed, 0 failed (chart, clouds and PostgreSQL skipped there); of `ffb0f07` only the tests of the guides ran there.
+- **Known limits:** a channel of one's own is a program beside the server, without a screen in the console; no guide for carrying a release into a place without a network or for moving a tenant between editions; no adapter for a customer's own key service.
+- **For the next piece on the telephone:** the test that digits are never worth a fresh proof (`tools/tests/call-sign-in.test.ts`) may hold nothing, because the demo's issuer never gives one: to be proved and corrected.
 
 ### WP19, part B — sign-up — done 2027-01-01
 

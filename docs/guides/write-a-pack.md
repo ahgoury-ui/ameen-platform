@@ -33,7 +33,7 @@ my-packs/
       evals/…
 ```
 
-The quickest way is to copy the example into `my-packs/packs/`, and to replace it file by file. Only the files of a pack may be in the folder ([the list](packs.md)), and beside them a `README.md`, which is not read. Every other file, and a key that a pack does not have, is refused. (`hooks/` and `tests/` with TypeScript are left aside as well: they are for packs in this repository.)
+The quickest way is to copy the example into `my-packs/packs/`, and to replace it file by file. Only the files of a pack may be in the folder ([the list](packs.md)), and beside them a `README.md`, which is no part of the pack but is signed with it: sign again after you change it. Every other file, and a key that a pack does not have, is refused. (`hooks/` and `tests/` with TypeScript are left aside as well: they are for packs in this repository.)
 
 ## Step 2: `pack.json`
 

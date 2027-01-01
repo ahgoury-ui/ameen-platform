@@ -1,0 +1,5 @@
+{"id":"r-01","query":"when are you open on saturday","expect":{"agent":"workshop","action":"workshop.get_opening_hours"}}
+{"id":"r-02","query":"is my repair ready","expect":{"agent":"workshop","action":"workshop.get_repair"}}
+{"id":"r-03","query":"RP-1002","expect":{"agent":"workshop","action":"workshop.get_repair"}}
+{"id":"r-04","query":"I want to book a repair","expect":{"agent":"workshop","action":"workshop.book_repair"}}
+{"id":"r-05","query":"I want to talk to a person","expect":{"agent":"workshop","action":"workshop.ask_for_person"}}

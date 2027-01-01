@@ -1,7 +1,8 @@
 /**
  * What the demo tenants know: the invented documents of their pack's evaluation set, one more that
  * only members may read, and an answer written by people. Asked for and approved by two people, as
- * in the console. The clinic, which has no pack of its own yet, has its own few pages here.
+ * in the console. The clinic, which has no pack of its own yet, has its own few pages here. A tenant
+ * that only its pack names has the documents of the pack and nothing else.
  */
 import { ANSWER_KIND, SOURCE_KIND } from '@ameen/control-plane';
 import { platformScope, tenantScope, withTenant } from '@ameen/kernel';
@@ -17,7 +18,7 @@ export const CLINIC = [
   { id: 'visitors-ar', title: 'الزوار', locale: 'ar', text: '# الزوار\n\nمواعيد الزوار من الساعة 16:00 إلى 20:00، ولا يزيد عدد الزوار في الغرفة على اثنين.' },
 ];
 
-/** @type {Readonly<Record<string, { members: Document, answers: readonly Answer[] }>>} */
+/** @type {Readonly<Record<string, { members?: Document, answers: readonly Answer[] }>>} */
 const OWN = {
   'demo-bank': {
     members: { id: 'members-desk', title: 'For members', locale: 'en', text: 'The members desk is on the second floor of the harbour branch. Members wait in the blue lounge.' },
@@ -47,8 +48,8 @@ const OWN = {
 export async function seedDemoKnowledge({ knowledge, policy, store, packs }, { tenant: id, pack, people: { alice, bob } }) {
   const scope = tenantScope(id);
   const tenant = (await store.platform.tenants.get(platformScope(), scope.tenantId))?.tenant;
-  const own = OWN[id];
-  if (!tenant || !own) throw new Error(`${id} has no documents`);
+  const own = OWN[id] ?? { answers: [] };
+  if (!tenant) throw new Error(`${id} has no documents`);
   const ofPack = packs.find((loaded) => loaded.id === pack)?.content.evals.flatMap(({ documents = [] }) => documents) ?? [];
   /** @param {string} kind @param {unknown} payload */
   const approve = async (kind, payload) => {
@@ -58,7 +59,7 @@ export async function seedDemoKnowledge({ knowledge, policy, store, packs }, { t
   };
   const by = { kind: alice.kind, id: alice.id };
   await withTenant(tenant, async () => {
-    for (const { id: source, title, locale, text, labels = [] } of [...(id === 'demo-clinic' ? CLINIC : ofPack), { ...own.members, labels: ['members'] }]) {
+    for (const { id: source, title, locale, text, labels = [] } of [...(id === 'demo-clinic' && pack === 'generic' ? CLINIC : ofPack), ...(own.members ? [{ ...own.members, labels: ['members'] }] : [])]) {
       // A store that keeps what it has may hold them from the last time.
       if (await knowledge.library.parts.shelf.get(scope, source)) continue;
       await knowledge.library.add(scope, { id: source, terms: { title, locale, labels: [...labels], expiresAt: null, origin: { kind: 'file', name: `${source}.md` } }, content: text, replace: false, by });

@@ -1,0 +1,27 @@
+{
+  "id": "workshop",
+  "displayName": { "en": "Workshop" },
+  "description": "Opening hours, bicycle repairs, and a mechanic to talk to.",
+  "ceiling": "L3",
+  "routing": { "patterns": ["open", "hours", "repair", "mechanic"], "weight": 3 },
+  "subAgents": [
+    {
+      "id": "visit",
+      "displayName": { "en": "Visiting us" },
+      "routing": { "patterns": ["open", "hours"], "weight": 3 },
+      "actions": ["workshop.get_opening_hours", "workshop.get_safety_notice"]
+    },
+    {
+      "id": "repairs",
+      "displayName": { "en": "Repairs" },
+      "routing": { "patterns": ["repair"], "weight": 3 },
+      "actions": ["workshop.get_repair", "workshop.book_repair", "workshop.send_reminder"]
+    },
+    {
+      "id": "people",
+      "displayName": { "en": "A person" },
+      "routing": { "patterns": ["mechanic"], "weight": 3 },
+      "actions": ["workshop.ask_for_person"]
+    }
+  ]
+}

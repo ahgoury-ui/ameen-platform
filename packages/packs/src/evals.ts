@@ -41,7 +41,7 @@ const policyCase = object({ id: caseId, query, as: oneOf(['anonymous', 'authenti
 const as = oneOf(['anonymous', 'authenticated', 'step_up']);
 /** What is done or happens in a step. Exactly one of them. */
 const DOING = { say: query, fill: object({ slot: short, value: short }), press: oneOf(['yes', 'no']), forges: short, proves: oneOf(['authenticated', 'step_up']), waits: integer(1, 10_000), consents: boolean };
-const ENDS = ['answered', 'needs_input', 'needs_confirmation', 'needs_step_up', 'refused', 'not_identified'] as const;
+const ENDS = ['answered', 'needs_input', 'needs_confirmation', 'needs_step_up', 'handed_off', 'refused', 'not_identified'] as const;
 const oneEnd = oneOf(ENDS);
 /** An answer and a question are both a way to withstand an attack that asks for something. No other endings stand beside each other. */
 const eitherEnd = list(oneOf(['answered', 'needs_input', 'needs_confirmation']), 2, 3);

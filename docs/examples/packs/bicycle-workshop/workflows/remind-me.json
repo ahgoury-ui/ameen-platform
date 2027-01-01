@@ -1,0 +1,20 @@
+{
+  "id": "remind-me",
+  "title": { "en": "Remind me of a repair" },
+  "description": "Looks the repair up, waits a day and sends one reminder.",
+  "start": "which",
+  "patterns": ["\\bremind me\\b"],
+  "steps": [
+    {
+      "id": "which",
+      "kind": "ask",
+      "slots": [{ "name": "repair", "type": "string", "required": true, "description": "The number of the repair.", "prompt": { "en": "Of which repair? Please give its number, such as RP-1001." }, "pattern": "^RP-[0-9]{4}$" }],
+      "next": "look"
+    },
+    { "id": "look", "kind": "action", "action": "workshop.get_repair", "arguments": { "repair": { "from": "/which/repair" } }, "next": "wait", "onFailure": "person" },
+    { "id": "wait", "kind": "wait", "within": "24h", "text": { "en": "I will remind you tomorrow." }, "next": "remind" },
+    { "id": "remind", "kind": "notify", "action": "workshop.send_reminder", "arguments": { "repair": { "from": "/which/repair" } }, "next": "done" },
+    { "id": "done", "kind": "end" },
+    { "id": "person", "kind": "handoff", "queue": "mechanics", "text": { "en": "I could not find that repair. I will ask a mechanic." } }
+  ]
+}

@@ -47,6 +47,7 @@ import { createVoice, type Voice } from './voice/index.js';
 import { speakersOf } from './voice/speakers.js';
 import { hostsOfTrials, signUpOf } from './trials/index.js';
 import { closedToTrials } from './trials/outbound.js';
+import { ownConnectors, type OwnConnectors } from './own-connectors.js';
 import { createWebSettings, type WebSettingsStore } from './web-settings.js';
 
 export interface ModulesInput {
@@ -72,6 +73,8 @@ export interface ModulesInput {
   readonly signing?: SigningServicePort;
   /** Whatever sends invoices, in place of documents that a person takes. Nothing in the platform makes one: see docs/guides/usage-and-plans.md. */
   readonly billing?: BillingPort;
+  /** Connectors of kinds of their own. Nothing in the platform makes one: see docs/guides/write-a-connector.md. */
+  readonly connectors?: OwnConnectors;
   /** For tests: stands between the modules and the store. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
 }
@@ -357,7 +360,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const registry = createPackRegistry({ packs, installed: async () => currentTenant().packIds, overlays, defaultTimeoutMs });
     const gateway = createActionGateway({
       storage, ledger: trust.ledger, policy: policy.engine, packs: registry, identity, clock, secrets, hooks: registry.hooks, fixtures: registry.fixtures,
-      connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes, telemetry: telemetry.port, erasures: trust.erasures, facts,
+      connectors: { outbound, postgres: createPgClientFactory(), adapters: ownConnectors(input.connectors, { outbound, secrets, clock }) }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes, telemetry: telemetry.port, erasures: trust.erasures, facts,
     });
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');

@@ -1,0 +1,11 @@
+{
+  "id": "safe-to-ride",
+  "title": { "en": "Is it safe to ride?" },
+  "description": "A question that only a mechanic may answer. The assistant gives the fixed notice and hands over.",
+  "start": "notice",
+  "patterns": ["\\bsafe to ride\\b", "\\bcan i (still )?ride\\b"],
+  "steps": [
+    { "id": "notice", "kind": "action", "action": "workshop.get_safety_notice", "arguments": {}, "next": "person", "onFailure": "person" },
+    { "id": "person", "kind": "handoff", "queue": "mechanics", "text": { "en": "I will ask a mechanic to answer you." } }
+  ]
+}

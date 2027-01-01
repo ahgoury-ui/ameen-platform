@@ -1,0 +1,11 @@
+{
+  "id": "stockroom",
+  "kind": "stockroom",
+  "displayName": "Stockroom",
+  "region": "local",
+  "location": "https://stockroom.demo-shop.example/ask",
+  "credentialRef": "env:demo-shop_STOCKROOM",
+  "readOnly": false,
+  "enabled": true,
+  "settings": {}
+}

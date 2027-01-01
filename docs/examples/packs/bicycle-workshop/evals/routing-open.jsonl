@@ -1,0 +1,8 @@
+{"id":"o-01","query":"something about bicycle matters","expect":{"agent":"workshop"},"locale":"en"}
+{"id":"o-02","query":"my bicycle makes a strange noise","expect":{"agent":"workshop"},"locale":"en"}
+{"id":"o-03","query":"the bicycle of my son wobbles","expect":{"agent":"workshop"},"locale":"en"}
+{"id":"o-04","query":"the bell of the bicycle is loose","expect":{"agent":"workshop"},"locale":"en"}
+{"id":"o-05","query":"two bicycle wheels are bent","expect":{"agent":"workshop"},"locale":"en"}
+{"id":"o-06","query":"I left a bicycle with you last week","expect":{"agent":"workshop"},"locale":"en"}
+{"id":"o-07","query":"the chain of the bicycle fell off","expect":{"agent":"workshop"},"locale":"en"}
+{"id":"o-08","query":"somebody to talk about a bicycle","expect":{"agent":"workshop"},"locale":"en"}

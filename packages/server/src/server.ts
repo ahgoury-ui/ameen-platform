@@ -32,6 +32,7 @@ import { createExporter, type Exporter } from './security-export/index.js';
 import { createSessions } from './sessions.js';
 import type { StoreAdapter } from '@ameen/store';
 import type { PictureReader } from '@ameen/knowledge';
+import type { OwnConnectors } from './own-connectors.js';
 import { parseOperatorSettings, type OperatorSettings } from './settings.js';
 import { createTelemetry, type TelemetryOptions } from './telemetry/index.js';
 import { createWhatsAppHttp } from './http/whatsapp.js';
@@ -63,6 +64,8 @@ export interface ServerOptions {
   readonly signing?: SigningServicePort;
   /** Whatever sends invoices, in place of documents that a person takes: whoever starts the server in a program of their own gives it. */
   readonly billing?: BillingPort;
+  /** Connectors of kinds the platform does not have: whoever starts the server in a program of their own gives them. */
+  readonly connectors?: OwnConnectors;
   /** For tests: stands between the modules and the store, such as to let a write fail. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
   /** The operator's settings as a value, in place of their file. For tests and the demonstration: refused in production. */
@@ -235,7 +238,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}), ...(options.signing ? { signing: options.signing } : {}), ...(options.billing ? { billing: options.billing } : {}) }).catch(async (error: unknown) => {
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}), ...(options.signing ? { signing: options.signing } : {}), ...(options.billing ? { billing: options.billing } : {}), ...(options.connectors ? { connectors: options.connectors } : {}) }).catch(async (error: unknown) => {
     await telemetry.close(LAST_LINE_MS);
     throw error;
   });

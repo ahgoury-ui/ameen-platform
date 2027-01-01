@@ -4,6 +4,7 @@
  * without losing a turn. See docs/guides/server.md.
  */
 export { startServer, type PlatformServer, type ServerOptions } from './server.js';
+export type { ConnectorParts, OwnConnectors } from './own-connectors.js';
 export { runServer, type RunOptions } from './run.js';
 export { startReader, type ReaderService, type ReaderServiceOptions } from './reader/service.js';
 /** For whoever plays a customer who speaks: tests, the demonstration. */

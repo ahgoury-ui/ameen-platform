@@ -4,6 +4,8 @@
  * to the same figures, the same questions and the same actions as the web.
  */
 import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import { key, worldOf } from './server-helpers.js';
 
 export interface Heard {
   /** Everything that was said, with its question. */
@@ -67,4 +69,37 @@ export async function scenario(talker: Talker): Promise<readonly Told[]> {
   await step('says yes to nothing', say('yes'));
   assert.equal((await changes()).length, 2);
   return told;
+}
+
+export const compact = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** The web, which every other channel is compared with. */
+export async function webTalker(t: TestContext): Promise<Talker> {
+  const web = await worldOf(t);
+  const token = web.token('demo-shop', 'cust-1');
+  const session = await web.session('demo-shop', token);
+  let actions: any[] = [];
+  const heardOnWeb = async (input: object): Promise<Heard> => {
+    const { status, json, text } = await web.call('demo-shop', '/v1/chat', { token, body: { sessionId: session, idempotencyKey: key(), input } });
+    assert.equal(status, 200, text);
+    actions = (json.ui as any[]).flatMap((card) => card.actions ?? []);
+    return { text: json.text as string, choices: actions.map(({ label }) => label as string) };
+  };
+  return {
+    name: 'web', say: (text) => heardOnWeb({ kind: 'text', text }), outcomes: (id) => web.outcomes('demo-shop', id),
+    choose: (label) => {
+      const action = actions.find((one) => one.label === label);
+      return heardOnWeb({ kind: 'ui_action', actionId: action.id, value: action.value });
+    },
+  };
+}
+
+/** As the web tells it: the same steps, the same choices, and every word and figure in what is told here. */
+export function assertSame(here: readonly Told[], there: readonly Told[]): void {
+  assert.deepEqual(here.map(({ step, choices }) => [step, choices]), there.map(({ step, choices }) => [step, choices]));
+  for (const [index, { step, text }] of here.entries()) {
+    const wanted = there[index]?.text ?? '';
+    assert.ok(compact(text).includes(compact(wanted)), `${step}: ${text}\n--- on the web:\n${wanted}`);
+    for (const figure of figuresOf(wanted)) assert.ok(text.includes(figure), `${step}: ${figure}`);
+  }
 }

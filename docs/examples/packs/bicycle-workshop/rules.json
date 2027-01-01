@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "version": "bicycle-workshop-1",
+  "description": "Where a workshop starts from. Copied into the rule set of the tenant, who owns it from then on.",
+  "defaultEffect": "deny",
+  "rules": [{ "id": "known-actions", "when": { "field": "action.id", "op": "starts_with", "value": "workshop." }, "effect": "allow" }],
+  "limits": [{ "id": "bookings", "kind": "velocity", "actions": ["workshop.book_repair"], "per": "customer", "windowSeconds": 86400, "maxCount": 3, "effect": "escalate" }]
+}

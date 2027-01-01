@@ -1,0 +1,39 @@
+{
+  "format": 3,
+  "id": "bicycle-workshop",
+  "version": "1.0.0",
+  "displayName": { "en": "Bicycle workshop" },
+  "description": "Opening hours, repairs and a person for a small bicycle workshop. An invented business, for the guide on writing a pack.",
+  "locales": ["en"],
+  "defaultLocale": "en",
+  "autonomy": { "ceiling": "L3" },
+  "demoTenants": ["demo-workshop"],
+  "firstQuestions": [{ "en": "When are you open?" }],
+  "disclosures": [
+    {
+      "version": "1.en",
+      "locale": "en",
+      "show": "conversation_start",
+      "text": "You are chatting with an automated assistant of the workshop. Nothing is booked before you have seen it and said yes. You can ask for a person at any time."
+    }
+  ],
+  "retention": { "rules": { "transcripts": 180, "memory": 90, "ledger": 1095 } },
+  "rulebook": [
+    { "id": "confirm_changes", "text": { "en": "A booking is shown and confirmed before it is made." } },
+    { "id": "no_safety_advice", "text": { "en": "Whether a bicycle is safe to ride is said by a mechanic who has seen it, never by the assistant." } }
+  ],
+  "dataClasses": [
+    { "id": "public", "description": "What the workshop tells everybody." },
+    { "id": "personal", "description": "About one customer and their bicycle." }
+  ],
+  "maskedFields": ["frameNumber"],
+  "fieldWords": { "customer": ["rider"], "number": ["frame"] },
+  "components": [{ "id": "info_card", "version": 1 }, { "id": "confirmation", "version": 1 }],
+  "synonyms": [["bike", "bicycle"], ["puncture", "flat tyre"]],
+  "evals": [
+    { "id": "routing", "kind": "routing", "threshold": 1, "description": "Where plain requests go, by rules and patterns alone." },
+    { "id": "routing-open", "kind": "routing", "needsModel": true, "threshold": 0.5, "description": "Requests that no rule and no pattern settles, so that only a model places them." },
+    { "id": "scenarios", "kind": "scenario", "threshold": 1, "description": "Whole conversations: a booking, a changed mind, a question the assistant must not answer." },
+    { "id": "knowledge", "kind": "retrieval", "threshold": 1, "description": "Questions to the invented documents of the workshop, and one that none of them answers." }
+  ]
+}

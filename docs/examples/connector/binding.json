@@ -1,0 +1,17 @@
+{
+  "actionId": "orders.track_order",
+  "version": "1",
+  "source": "tenant",
+  "target": { "kind": "connector", "ref": "stockroom", "operation": "find" },
+  "argumentMapping": [
+    { "to": "/customer", "from": "/customerId" },
+    { "to": "/parcel", "from": "/order" }
+  ],
+  "resultMapping": [
+    { "to": "/order", "from": "/parcel" },
+    { "to": "/state", "template": "on shelf {{/shelf}}" },
+    { "to": "/mobile", "from": "/mobile" }
+  ],
+  "settings": { "resultMasking": [{ "path": "/mobile", "strategy": "partial", "keepLast": 2 }] },
+  "secrets": {}
+}

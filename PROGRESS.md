@@ -41,7 +41,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 |---|---|---|---|---|---|
 | WP17 | Rules, workflows, human handoff | Opus | Fable | done 2026-12-31: part A (rules editor, effect of a change), part B (workflows), part C (handoff) | |
 | WP18 | WhatsApp and voice | Opus | Fable | done: part A (WhatsApp), part B (voice in the browser, the telephone) | 2027-01-01 |
-| WP19 | Product surface | Opus | Fable | not started | |
+| WP19 | Product surface | Opus | Fable | part A (usage, plans, limits, billing port) done 2027-01-01; part B (sign-up) being built on `wp-19b-sign-up`; part C (guides) not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
 
 ## Phase D — Frontier (built when a customer asks)
@@ -84,10 +84,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 16. **Before customers write by WhatsApp (WP18 part A)** (`docs/guides/whatsapp.md`, "What you need later"): a WhatsApp Business account at the provider in the business's name with its checks passed, an app, a telephone number that no WhatsApp app uses, and three secrets, put where the secrets of the tenant lie and never into a chat. Then one conversation from a real telephone: nothing has been tried against the real provider. Look at the provider's prices and terms, and let whoever is responsible for privacy agree: messages pass through the provider's cloud and can be read there.
 17. **Before customers speak in the browser (WP18 part B)** (`docs/guides/voice.md`, "What you need later"): an account with a speech provider in the business's name with an agreement on personal data, or a server of your own; then a trial with voices of the people who call you, in English and Arabic. How surely something has to be heard (0.5 and 0.8) is our choice and not measured. Look at the prices, and at what the law asks of recording and of automated assistants.
 18. **Before customers call (WP18 part B)** (`docs/guides/telephone.md`): an account with a telephone provider in the business's name, a number, its key put where the secrets of the tenant lie, an agreement on personal data, and a look at what each country asks of automated and recorded calls. Then calls from real telephones in English and Arabic: nothing has been tried on a real line, neither the time between keys nor how surely words are heard. Decided on 2027-01-01: after WP19 a small adapter for Telnyx, where the owner has an account, and one real call with made-up customers.
+19. **Before anybody is charged (WP19 part A)** (`docs/guides/usage-and-plans.md`): your plans with your amounts after the first pilots (those in the repository are made up), who sends invoices and how (the platform makes them and hands them to a port; no payment company is connected), what tax and accounting law asks of them, how many months they are kept.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP19, part A — usage, plans and limits — done 2027-01-01
+
+- **Built:** a tenant's use counted from its signed ledger (conversations, turns, messages, actions, voice and call minutes), the same count offline from an exported ledger (`npm run verify:usage`); our own faults and repeats are not counted; a closed month does not change. Plans as versioned data, set by two people; limits that answer in words before work is done; asking for a person and what a pack marks urgent always passes; erasure, export, ledger and kill switch are never limited. Invoices made once and handed to a billing port with an offline adapter; no model cost in them. Console pages in English and Arabic.
+- **Acceptance ("usage matches the ledger"):** `tools/tests/usage-ledger.test.ts` (web, WhatsApp, voice, a simulated call: shown, billed and counted again offline), `usage-stops.test.ts` (stops at every write, two servers).
+- **Decisions:** 0127.
+- **Review:** Fable, two rounds. Round 1: 6, two blocking (our model cost stood in the invoice; at a used-up limit a request for a person was refused, an urgent one too). GitHub found one more: the billing port did not name its scope. Round 2 on `3e300d8`: "fit to merge" with five remarks; the first round of a new platform on a wrong clock, and the word "urgent" when it is denied, are corrected at the start of part B.
+- **Checks:** GitHub nine of nine jobs on `3e300d8` (5,424 passed, 0 failed, 1 skipped, PostgreSQL included). On the laptop a full verify of the same commit: 5,022 tests and 73 browser tests passed, 0 failed (chart, clouds and PostgreSQL skipped there).
+- **Known limits:** in 0127: when a count cannot be read customers are served; with several servers a limit can be passed for ten seconds; after more than three days without a running server one person has to say which day it is before months close again; no month is opened again.
+- **Not tried:** a payment company, the Arabic before a native speaker.
 
 ### WP18, part B, second piece — the telephone — done 2027-01-01
 

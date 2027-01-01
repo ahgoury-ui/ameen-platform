@@ -101,7 +101,7 @@ export function createTenantUsage(deps: UsageDeps, tenants: Pick<Tenants, 'insid
       await invoices.sweep();
     },
     async settle(tenant) {
-      const overBy = await metering.time.now();
+      const overBy = await metering.time.last();
       await tenants.inside(tenant, (scope) => meter.close(scope, { overBy, final: true }));
       await invoices.make(tenant);
     },

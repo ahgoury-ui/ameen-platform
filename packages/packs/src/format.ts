@@ -171,6 +171,8 @@ export const manifestFile = object(
     rulebook: list(object({ id: name, text: localized }), 1, 100), evals: list(evalSet, 0, 32),
   },
   {
+    /** What somebody who tries the pack may ask first. Each is answered from the demonstration data, in every language it is given in, without a model. */
+    firstQuestions: list(localized, 1, 4),
     demoTenants: list(id, 0, 16), components: list(object({ id: name, version: integer(1, 1000) }), 0, 100), knowledgeLanes: list(id, 0, 32), synonyms,
     dataClasses: list(object({ id: name, description: sentence }), 0, 32),
     /**

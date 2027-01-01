@@ -168,7 +168,9 @@ test('the number, and the ids of the provider that hold it, stand in no record, 
 });
 
 test('one line may write so much a minute and no more; the others are answered', async (t) => {
-  const { simulator, quiet, ledger } = await lines(t);
+  // The clock stands still, so that no minute ends between the first and the last.
+  const at = Date.now();
+  const { simulator, quiet, ledger } = await lines(t, { server: { clock: { now: () => at } } });
   const [loud, calm] = [simulator.phone(NUMBER), simulator.phone('971500000002')];
   for (let from = 0; from < 65; from += 13) await Promise.all(Array.from({ length: 13 }, () => loud.send({ type: 'reaction', reaction: { emoji: 'x' } })));
   await Promise.all(Array.from({ length: 5 }, () => loud.send({ type: 'sticker' })));

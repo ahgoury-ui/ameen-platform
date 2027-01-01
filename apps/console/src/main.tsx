@@ -6,8 +6,9 @@ import { App, LANGUAGES, type Language } from './App.js';
 /** The language is all this page keeps in the browser. */
 const KEPT = 'ameen-console-language';
 
-function languageOf(): Language {
-  const wanted = [window.localStorage.getItem(KEPT), ...navigator.languages.map((language) => language.split('-')[0])];
+/** `asked`: by the link that leads here, which knows what the page before it was read in. */
+function languageOf(asked: string | null): Language {
+  const wanted = [asked, window.localStorage.getItem(KEPT), ...navigator.languages.map((language) => language.split('-')[0])];
   return wanted.find((language): language is Language => typeof language === 'string' && Object.hasOwn(LANGUAGES, language)) ?? 'en';
 }
 
@@ -19,7 +20,7 @@ const root = document.getElementById('root');
 if (root) {
   createRoot(root).render(
     <App
-      api={createApi((input, init) => window.fetch(input, init))} initialLanguage={languageOf()} hash={address.hash} failed={failed}
+      api={createApi((input, init) => window.fetch(input, init))} initialLanguage={languageOf(address.searchParams.get('lang'))} hash={address.hash} failed={failed}
       onLanguage={(language) => {
         window.localStorage.setItem(KEPT, language);
         document.documentElement.lang = language;

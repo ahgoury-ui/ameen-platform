@@ -53,6 +53,8 @@ export interface Office {
   readonly time: { now: number };
   readonly failing: Failing;
   /** The entries of the platform's own ledger. */
+  /** Something is written to the platform's ledger, by a person or by a server itself. */
+  acted(kind: 'staff' | 'system'): Promise<void>;
   onPlatform(type?: string): Promise<readonly JsonObject[]>;
   readonly trouble: string[];
   readonly billing: ReturnType<typeof standIn>;
@@ -126,11 +128,15 @@ export async function office(stores: readonly StoreAdapter[] = [new MemoryStore(
   /** The rounds of other servers while the time went by. */
   async function passed(): Promise<void> {
     const found = await store.storage.documents.get<JsonObject>(HOME, METERING, 'time');
-    if (!found || made.jumped || time.now - Date.parse(String(found.value['time'])) < 24 * HOUR) return;
+    if (made.jumped) return;
+    // A platform that has been there for longer than its first day.
+    if (!found) return void (await store.storage.documents.put(HOME, METERING, 'time', { kind: 'time', time: new Date(time.now - HOUR).toISOString() }, { ifVersion: 0 }).catch(() => undefined));
+    if (time.now - Date.parse(String(found.value['time'])) < 24 * HOUR) return;
     await store.storage.documents.put(HOME, METERING, 'time', { ...found.value, time: new Date(time.now - HOUR).toISOString() }, { ifVersion: found.version });
   }
   const made: Office = {
     jumped: false, passed, keepsMonths: undefined, meanwhile: undefined, store, time, failing, trouble, billing, tenants, keys: await signer.publicKeys(),
+    acted: async (kind) => void (await ledger.appendPlatform(platformScope(), { type: 'platform.tested', actor: { kind, id: 'one' }, subject: 'x', data: {}, occurredAt: new Date(time.now).toISOString() })),
     onPlatform: async (type) => (await ledger.read(platformScope(), { limit: 1000 })).records.filter(({ kind, body }) => kind === 'entry' && (type === undefined || body['type'] === type)).map(({ body }) => body),
     server(own = billing) {
       const of = stores[(opened += 1) % stores.length] as StoreAdapter;

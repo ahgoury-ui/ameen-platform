@@ -64,6 +64,7 @@ test('the runtime surface of the package is exactly this', () => {
     'isRegionAllowed',
     'isSecretRef',
     'isTenantId',
+    'isTrialId',
     'isoTimestamp',
     'keepKey',
     'lettersOf', 'lineId', 'loadConfig',

@@ -13,6 +13,7 @@ import type { Metering } from './metering/index.js';
 import type { Frameworks } from './evidence/frameworks.js';
 import type { SandboxPort } from './connect/sandbox.js';
 import type { LedgerSigner, Trust } from '@ameen/trust';
+import type { SignUp } from './trials/settings.js';
 
 /** The settings of a tenant's web channel, kept by the server. Its content is the server's business. */
 export interface WebSettingsPort {
@@ -107,6 +108,12 @@ export interface ControlPlaneDeps {
   readonly invoicesKeptMonths?: number;
   /** For the operator: the usage of a tenant could not be counted, or an invoice not handed over. */
   readonly onUsageTrouble: (what: string, error: unknown) => void;
+  /** How somebody tries the platform without anybody of the operator's. Without it nobody can sign up; trials that are there still end. */
+  readonly signUp?: SignUp;
+  /** A digest under a key of the platform's own that nobody reads outside of the store. */
+  readonly keyed: (purpose: string, text: string) => Promise<string>;
+  /** For the operator: a letter did not go out, or a trial did not end. No address is in it. */
+  readonly onTrialTrouble: (what: string, error: unknown) => void;
   readonly mode: PlatformSwitchPort;
   /** What the platform does beside what laws and standards ask for. Data, from the directory of the deployment. */
   readonly frameworks: Frameworks;

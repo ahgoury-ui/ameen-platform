@@ -9,7 +9,7 @@ const OFF = { en: 'demo-hotel', ar: 'demo-clinic' } as const;
 // Without a model the requests about orders are understood in English only; an answer is in the language of the last message, and so are the pages of the sign-in.
 const WORDS = {
   en: { write: 'Your message', send: 'Send', hours: 'What are your opening hours?', order: 'Where is my order DS-20417?', cancel: 'Cancel order DS-20417', open: /open 09:00/, signedIn: /You are signed in here/ },
-  ar: { write: 'رسالتك', send: 'إرسال', hours: 'ما هي ساعات العمل؟', order: 'where is my order DS-20417', cancel: 'cancel order DS-20417', open: /هذا ما ورد في المستند/, signedIn: /تم تسجيل دخولك هنا/ },
+  ar: { write: 'رسالتك', send: 'إرسال', hours: 'ما هي ساعات العمل؟', order: 'where is my order DS-20417', cancel: 'cancel order DS-20417', open: /ساعات العمل[^]*09:00/, signedIn: /تم تسجيل دخولك هنا/ },
 } as const;
 
 interface Awaited {

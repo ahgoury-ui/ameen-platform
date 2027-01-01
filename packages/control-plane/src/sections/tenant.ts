@@ -41,7 +41,7 @@ export function tenantRoutes(deps: ControlPlaneDeps): readonly Route[] {
     ...routes('tenant', 'switches', [
       { method: 'GET', path: '/switches', permission: ['config.read', 'switches.set', 'audit.read'], writes: false, input: NONE, summary: 'The mode in force: normal, safe or stopped.', run: async ({ scope }) => ({ mode: await runtime.switches.mode(scope) }) },
       {
-        method: 'PUT', path: '/switches', permission: ['switches.set'], writes: true, input: { mode: 'text', reason: 'reason' }, summary: 'Sets the kill switch of this tenant. One person may, because it must not wait.',
+        method: 'PUT', path: '/switches', permission: ['switches.set'], writes: true, trial: true, input: { mode: 'text', reason: 'reason' }, summary: 'Sets the kill switch of this tenant. One person may, because it must not wait.',
         async run({ scope, input, by }) {
           await runtime.switches.set(scope, { mode: modeOf(input.text('mode')), by: actorOf(by), reason: input.text('reason') });
           return { mode: await runtime.switches.mode(scope) };

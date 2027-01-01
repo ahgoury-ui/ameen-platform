@@ -9,7 +9,7 @@ export * from './clock.js';
 export * from './ids.js';
 export * from './secret-value.js';
 
-export { PlatformScope, TenantScope, isTenantId, parseTenantId } from './tenant/scope.js';
+export { PlatformScope, TenantScope, isTenantId, isTrialId, parseTenantId } from './tenant/scope.js';
 export type { TenantId } from './tenant/scope.js';
 export * from './tenant/context.js';
 
@@ -31,6 +31,7 @@ export type * from './ports/channel.js';
 export type * from './ports/outbound.js';
 export type * from './ports/speech.js';
 export type * from './ports/billing.js';
+export type * from './ports/mail.js';
 export type * from './ports/turn.js';
 export type * from './ports/secrets.js';
 export type * from './ports/keys.js';

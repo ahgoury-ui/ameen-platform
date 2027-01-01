@@ -28,6 +28,8 @@ export interface Tenant {
   /** The packs this tenant has installed, by pack id. */
   readonly packIds: readonly string[];
   readonly privacy: TenantPrivacy;
+  /** Set for a tenant that somebody made for themselves to try the platform: it is refused much, and erased when it ends. Nobody puts it into a record or takes it out. Decision 0128. */
+  readonly trial?: { readonly endsAt: IsoTimestamp };
   readonly createdAt: IsoTimestamp;
   readonly updatedAt: IsoTimestamp;
 }

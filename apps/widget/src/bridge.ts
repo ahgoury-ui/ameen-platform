@@ -7,6 +7,8 @@ const TOKEN_WITHIN_MS = 10_000;
 
 export interface Start {
   readonly locale: string | undefined;
+  /** What the page suggests to ask first. It is written in the field, and the customer sends it or does not. */
+  readonly question?: string;
 }
 
 export interface BridgeOptions {
@@ -45,7 +47,8 @@ export function createBridge({ window, onStart, onShown, onHidden }: BridgeOptio
       page = event.origin;
       signsIn = data['signsIn'] === true;
       settle(undefined);
-      onStart({ locale: textOf(data['locale'], /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/) });
+      const question = textOf(data['question'], /^[^\p{Cc}]{1,300}$/u);
+      onStart({ locale: textOf(data['locale'], /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/), ...(question === undefined ? {} : { question }) });
     } else if (page !== undefined && data['type'] === 'ameen:token') settle(textOf(data['token'], /^[\x21-\x7e]{1,8192}$/));
     else if (page !== undefined && data['type'] === 'ameen:shown') onShown();
     else if (page !== undefined && data['type'] === 'ameen:hidden') onHidden();

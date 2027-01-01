@@ -460,6 +460,14 @@
       "action": "sharia-knowledge.find_branch"
     },
     {
+      "id": "branch-arabic",
+      "reason": "Where a branch is, asked in Arabic.",
+      "all": ["(أين|اين|وين|أقرب|اقرب).{0,12}فرع"],
+      "agent": "sharia-knowledge",
+      "subAgent": "branch-info-agent",
+      "action": "sharia-knowledge.find_branch"
+    },
+    {
       "id": "cash-machine",
       "reason": "Where a cash machine is.",
       "all": ["\\b(atms?|cash machines?)\\b"],

@@ -193,6 +193,8 @@ class Book implements Invoices {
   }
 
   async make(tenant: Tenant): Promise<void> {
+    // A trial has a plan for its limits, and is nobody's customer.
+    if (tenant.trial) return;
     const closed = await this.#deps.inside(tenant, (scope) => this.#deps.closed(scope));
     const from = await this.#keptFrom();
     for (const { period, sequence, hash, figures, set } of closed) {

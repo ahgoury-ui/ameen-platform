@@ -66,6 +66,14 @@
       "agent": "account",
       "subAgent": "profile-agent",
       "action": "account.update_contact_details"
+    },
+    {
+      "id": "opening-hours-arabic",
+      "reason": "Opening hours, asked in Arabic.",
+      "all": ["ساعات العمل|متى تفتح"],
+      "agent": "business-info",
+      "subAgent": "hours-location-agent",
+      "action": "business-info.get_opening_hours"
     }
   ]
 }

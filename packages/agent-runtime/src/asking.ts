@@ -5,6 +5,7 @@
  * customer's own, which only a tool can answer. In doubt it is one of these. Decision 0079.
  */
 import { foldText } from '@ameen/knowledge';
+import { PERIL, tellsOfDanger } from './danger.js';
 
 const word = (inside: string, flags = 'u'): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${inside})(?![\\p{L}\\p{N}])`, flags);
 const START = '^\\s*(?:(?:hi|hello|hey|good (?:morning|evening|afternoon)|please|excuse me|ok|okay|and|so|also|sorry|مرحبا|اهلا|السلام عليكم|صباح الخير|مساء الخير|لو سمحت|من فضلك|طيب)[\\s,.!،]+)*';
@@ -46,10 +47,6 @@ function wishes(said: string): boolean {
   return ![...said.slice(0, Math.max(0, end)).matchAll(ASKED_AFTER)].some(({ index }) => index >= wish.index + wish[0].length);
 }
 const REQUEST_AR = new RegExp(`${START}(?:الغ|الغي|الغوا|احجز|احجزوا|ارسل|ارسلوا|حول|اغلق|سكر|غير|ابعث|اوقف|وقف|بلغ|ساعد|ساعدني|ساعدوني|وصلني|اتصل|اتصلوا|كلمني|جدد|فعل|اطلب|ادفع|رجع|عدل|حذف|احذف)(?![\\p{L}])|(?<![\\p{L}])(?:اريد|نريد|ارغب|ابغي|ابغا|ابي|ابا|بدي|عايز|عاوز|حاب|اود|محتاج|احتاج|ممكن|اقدر)(?: ان| اني)? (?!اعرف|نعرف|معرفه|استفسر|الاستفسار|استفسار|اسال|معلومات|افهم)(?:الغاء|حجز|تحويل|ارسال|اغلاق|تغيير|طلب|\\p{L}{3,})`, 'u');
-/** Danger to people or to what is theirs, or its loss, in words that are nobody's name for a thing of a trade. */
-const PERIL = 'emergency|urgent|fire|smoke alarm|drown(?:ing|ed)?|hurt|injured|bleeding|unconscious|breathing|ambulance|police|weapon|gun|knife|attack(?:ed)?|threat(?:en(?:ed|ing)?)?|stolen|stole|theft|robbed|fraud|scam|scammed|hacked|unauthori[sz]ed|collapsed|died|dead|dying|'
-  + 'النجده|الحقوني|حريق|حريقه|يغرق|غرق|اسعاف|شرطه|سلاح|مصاب|ينزف|يتنفس|طواري|سرق|سرقه|سرقت|سرقوا|مسروق(?:ه)?|انسرق|انسرقت|احتيال|نصب';
-const DANGER = word(`${PERIL}|urgently|lost|عاجل|عاجله|ضاع|ضاعت|ضيعت|ضاعوا`);
 /** Danger, loss and complaint: never a matter for a document. */
 const ALARM = word(`${PERIL}|help|complain(?:t|ts|ing)?|unhappy|angry|furious|terrible|awful|disgusting|unacceptable|dirty|rude|wrong|twice|`
   + 'ساعدوني|ساعدني|شكوي|اشتكي|غاضب|زعلان|سيي|ضاع|ضاعت|مرتين|وسخ(?:ه)?');
@@ -72,7 +69,7 @@ const spelled = (text: string): string => foldText(text).replace(/[’ʼ‘]/g, 
 export const asksAboutOwn = (text: string): boolean => OWN.test(spelled(text));
 
 /** Whether it tells of danger, so that it cannot wait. */
-export const isDanger = (text: string): boolean => DANGER.test(spelled(text));
+export const isDanger = (text: string): boolean => tellsOfDanger(spelled(text));
 
 /** Whether something is asked, and not reported or ordered. */
 export function isQuestion(text: string): boolean {

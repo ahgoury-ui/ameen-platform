@@ -28,7 +28,7 @@ function planRoutes({ policy, metering }: ControlPlaneDeps, tenants: Tenants, ca
       ...manage, path: '/platform/tenants/:id/plan', input: { plan: 'text?', version: 'integer?', from: 'text', account: 'text?', reason: 'reason' }, summary: 'Asks to give a tenant a version of a plan from a month on, or, without a plan, to take it off. Its use is counted either way. A second person decides.',
       async run(call) {
         const { input } = call;
-        const { tenant } = await tenants.known(idOf(call));
+        const { tenant } = await tenants.decidedOn(idOf(call));
         const [id, version] = [input.optionalText('plan'), input.optionalInteger('version')];
         if ((id === undefined) !== (version === undefined)) throw invalid('a plan is named by its id and its version');
         if (id !== undefined && !(await catalogue.get(id, version as number))) throw new PlatformError(ErrorCodes.NOT_FOUND, 'control plane: there is no such version of a plan');

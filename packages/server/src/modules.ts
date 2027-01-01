@@ -9,7 +9,7 @@ import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime, type RuntimeMode
 import { CALL, WHATSAPP } from '@ameen/channels';
 import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
 import {
-  ErrorCodes, PlatformError, bindTenantContext, createLocalSigningService, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
+  ErrorCodes, PlatformError, bindTenantContext, createLocalSigningService, cryptoRegistry, currentTenant, isTrialId, isoTimestamp, platformScope,
   type BillingPort, type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningServicePort, type Tenant, type TenantKeysPort, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
 import { createKnowledge, type Knowledge, type PictureReader } from '@ameen/knowledge';
@@ -45,6 +45,8 @@ import { createWhatsApp, type WhatsApp } from './whatsapp/index.js';
 import { createCalls, type Calls } from './calls/index.js';
 import { createVoice, type Voice } from './voice/index.js';
 import { speakersOf } from './voice/speakers.js';
+import { hostsOfTrials, signUpOf } from './trials/index.js';
+import { closedToTrials } from './trials/outbound.js';
 import { createWebSettings, type WebSettingsStore } from './web-settings.js';
 
 export interface ModulesInput {
@@ -211,8 +213,9 @@ async function noteReading({ config, log, clock, nodeId }: ModulesInput, trust: 
  * that another node took up, has a name nobody can tell the model gateway to hide. That rejects,
  * and the runtime then goes on without a model.
  */
-export async function customerName(_scope: TenantScope, { customer, principal }: TurnRequest): Promise<string | undefined> {
-  if (customer.id === undefined) return undefined;
+export async function customerName(scope: TenantScope, { customer, principal }: TurnRequest): Promise<string | undefined> {
+  // The customer of a trial is made up, signs in without a token, and has no name.
+  if (customer.id === undefined || isTrialId(scope.tenantId)) return undefined;
   if (principal?.subjectToken === undefined) throw new Error('the token of this customer is no longer there');
   const name = decodeToken(principal.subjectToken.reveal()).claims['name'];
   return typeof name === 'string' && name.trim() !== '' && name.length <= 200 ? name.trim() : undefined;
@@ -227,7 +230,7 @@ function knowledgeOf({ settings, clock, telemetry }: ModulesInput, { store, trus
   const { addresses, limits, nearness, outbound: allow } = settings.knowledge;
   return createKnowledge({
     storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, reader, telemetry: telemetry.port, wordsOf: synonymsOf(registry), ...(pictures ? { pictures } : {}),
-    ...(addresses ? { fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })) } : {}),
+    ...(addresses ? { fetcher: createKnowledgeFetcher(closedToTrials(createOutbound({ transport, resolver: createDnsResolver(), allow }))) } : {}),
     mayCallModel: mayCallModelOf(registry, modeOf),
   });
 }
@@ -282,6 +285,16 @@ function meteringOf({ clock, log }: ModulesInput, { storage, trust, models }: Pi
   return { onUsageTrouble, metering: createMetering({ storage, ledger: trust.ledger, usage: models.usage, clock, home: () => reservedScope(platformScope()), onDoubt: (error) => onUsageTrouble('the clock of this server', error), onTrouble: (scope, error) => onUsageTrouble(`limit of ${scope.tenantId}`, error) }) };
 }
 
+/** How somebody signs up by themselves, where the operator wrote that they can. */
+function trialsOf({ config, settings, log }: ModulesInput, { store, outbound, secrets, packs }: Pick<Modules, 'store' | 'outbound' | 'secrets' | 'packs'>): Pick<Parameters<typeof createControlPlane>[0], 'signUp' | 'keyed' | 'onTrialTrouble'> {
+  const signUp = signUpOf(settings, { config, outbound, secrets, packs });
+  return {
+    ...(signUp ? { signUp } : {}),
+    keyed: async (purpose, text) => (await keysOf(store).digest(reservedScope(platformScope()), purpose, text)).replace(/^[^:]*:/, ''),
+    onTrialTrouble: (what, error) => log('error', 'trials.trouble', { what, ...errorFields(error) }),
+  };
+}
+
 /** Longer than a turn may take, with what is sent for it. */
 export const jobLeaseMs = ({ limits }: PlatformConfig): number => 2 * limits.turnTimeoutMs + 60_000;
 
@@ -306,7 +319,7 @@ function identityOf(input: ModulesInput, parts: { readonly store: StoreAdapter; 
   const exchanger = createTokenExchanger({ outbound, secrets: operatorSecrets(parts.secrets), services: settings.tokenServices, clock });
   return createIdentity({
     storage, platform, ledger: trust.ledger, clock, crypto: cryptoRegistry, keySetFetcher: createGuardedKeySetFetcher(outbound), platformIssuers: settings.platformIssuers, exchangers: { 'token-service': exchanger },
-    reservedHosts: [...settings.reservedHosts, ...(settings.consoleHost === undefined ? [] : [settings.consoleHost])], apiKeyPeppers: parts.peppers, hostProof: createHostProof(input.txt ?? createTxtResolver(), log),
+    reservedHosts: [...settings.reservedHosts, ...(settings.consoleHost === undefined ? [] : [settings.consoleHost]), ...hostsOfTrials(settings.signUp)], apiKeyPeppers: parts.peppers, hostProof: createHostProof(input.txt ?? createTxtResolver(), log),
   });
 }
 
@@ -327,7 +340,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const failures: Failures = { checkpoints: 0, damagedLedgers: 0, signIns: 0 };
     const trust = trustOf(input, store, signer, failures);
     const transport = input.transport ?? createNodeTransport();
-    const outbound = createOutbound({ transport, resolver: createDnsResolver(), allow: settings.outbound });
+    const outbound = closedToTrials(createOutbound({ transport, resolver: createDnsResolver(), allow: settings.outbound }));
     const identity = identityOf(input, { store, trust, secrets, outbound, peppers: await readPeppers(secrets, settings.apiKeyPeppers) });
     const policy = createPolicy({ storage, ledger: trust.ledger, identity, clock });
     const facts = decisionFactsOf({ storage, trust, clock, log });
@@ -361,7 +374,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const runtime: AgentRuntime = runtimeOf(input, { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web, whatsapp, calls, metering });
     trust.register(keepingOf({ storage, models, gateway, runtime, facts, whatsapp, calls }));
     const securityExport = createSecurityExport({ storage, ledger: trust.ledger, secrets, outbound, clock, crypto: cryptoRegistry, node: input.nodeId, log });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, facts, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, whatsapp, voice, calls, metering, billing: input.billing ?? createDocumentBilling(), onUsageTrouble, ...(settings.invoicesKeptMonths === undefined ? {} : { invoicesKeptMonths: settings.invoicesKeptMonths }), frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, facts, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, whatsapp, voice, calls, metering, billing: input.billing ?? createDocumentBilling(), onUsageTrouble, ...trialsOf(input, { store, outbound, secrets, packs }), ...(settings.invoicesKeptMonths === undefined ? {} : { invoicesKeptMonths: settings.invoicesKeptMonths }), frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     policy.ruleSets.beforeApproval(controlPlane.beforeRules);
     const refusals = refusalsOf(trust, clock);

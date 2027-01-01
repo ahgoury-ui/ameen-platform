@@ -17,7 +17,10 @@ import { LEDGER_RECOVER, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE, type Pla
 import { modelEvidenceRoute } from '../model-evidence.js';
 import { modelRoutes } from './models.js';
 import type { TenantUsage } from '../metering/usage.js';
-import type { Tenants } from './tenants.js';
+import { notOfTrial, type Tenants } from './tenants.js';
+import { trialRoutes } from '../trials/routes.js';
+import type { TrialsAnd } from '../trials/index.js';
+import type { Opening } from '../trials/opening.js';
 import { usageRoutes } from './usage.js';
 
 const idOf = ({ params }: Call): string => params['id'] as string;
@@ -52,7 +55,7 @@ function requestRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundle
     {
       ...ask, path: '/platform/tenants/:id/identity', input: { change: 'text', host: 'text?', config: 'json?', issuer: 'text?', reason: 'reason' }, summary: 'Asks to assign or release a host name, or to set or remove a token issuer, for a tenant that has nobody yet who could. A second person decides.',
       async run(call) {
-        const { tenant } = await tenants.known(idOf(call));
+        const { tenant } = await tenants.decidedOn(idOf(call));
         const { input } = call;
         const wanted = input.text('change');
         const about = (change: string, content: JsonObject): Promise<object> => submit(call, TENANT_IDENTITY, { tenantId: tenant.id, madeAt: tenant.createdAt, change, content });
@@ -73,11 +76,12 @@ function requestRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundle
         return { bundle };
       },
     },
-    { ...ask, path: '/platform/tenants/:id/erase', input: { version: 'integer', reason: 'reason' }, summary: 'Asks to erase a suspended tenant with everything it holds. A second person decides.', run: async (call) => submit(call, TENANT_ERASE, await tenants.known(idOf(call)).then(({ tenant }) => ({ tenantId: tenant.id, madeAt: tenant.createdAt, version: call.input.integer('version') }))) },
+    { ...ask, path: '/platform/tenants/:id/erase', input: { version: 'integer', reason: 'reason' }, summary: 'Asks to erase a suspended tenant with everything it holds. A second person decides.', run: async (call) => submit(call, TENANT_ERASE, await tenants.decidedOn(idOf(call)).then(({ tenant }) => ({ tenantId: tenant.id, madeAt: tenant.createdAt, version: call.input.integer('version') }))) },
     {
       ...ask, path: '/platform/tenants/:id/restore', large: true, input: { bundle: 'json', reason: 'reason' }, summary: 'Asks to make a tenant again from a bundle, into an empty place. A second person decides, and putting it into service is a step of its own.',
       async run(call) {
         const tenantId = tenants.checkId(idOf(call));
+        notOfTrial(tenantId);
         const digest = await shelf.take(tenantId, call.input.json('bundle')).catch(async (error: unknown) => {
           if (error instanceof PlatformError) await tenants.record('platform.bundle.refused', call.by, `tenant:${tenantId}`, { reason: error instanceof BundleRefused ? error.reason : 'not_a_bundle' });
           throw error;
@@ -93,7 +97,7 @@ function requestRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundle
     {
       ...ask, path: '/platform/tenants/:id/ledger/recovery', input: { state: 'json', reason: 'reason' }, summary: 'Asks to let a damaged ledger go on, with the damage written into it for good. A second person decides.',
       async run(call) {
-        const { tenant } = await tenants.known(idOf(call));
+        const { tenant } = await tenants.decidedOn(idOf(call));
         const { damaged } = await tenants.inside(tenant, (scope) => trust.ledger.damage(scope));
         if (!damaged) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: this ledger is not damaged');
         return submit(call, LEDGER_RECOVER, { tenantId: tenant.id, madeAt: tenant.createdAt, state: call.input.json('state') });
@@ -130,11 +134,11 @@ function deploymentRoutes(deps: ControlPlaneDeps, tenants: Tenants): Omit<Route,
   ];
 }
 
-export function platformRoutes(deps: ControlPlaneDeps, sources: ContentSources & { readonly tenants: Tenants; readonly usage: TenantUsage }): readonly Route[] {
+export function platformRoutes(deps: ControlPlaneDeps, sources: ContentSources & { readonly tenants: Tenants; readonly usage: TenantUsage; readonly trials: TrialsAnd; readonly opening: Opening }): readonly Route[] {
   const { tenants, bundles, platformKinds: kinds, usage } = sources;
   return [
     ...routes('platform', 'session', [{ method: 'GET', path: '/platform/me', permission: 'signed-in', writes: false, input: NONE, summary: 'Who is signed in to the platform\'s own console, and what they may do.', run: async (call) => whoAmI(call) }]),
-    ...routes('platform', 'platform', [...tenantRecordRoutes(deps, tenants), ...requestRoutes(deps, tenants, bundles, kinds), ...deploymentRoutes(deps, tenants), ...modelRoutes(deps), modelEvidenceRoute(deps), ...usageRoutes(deps, tenants, kinds.catalogue, usage)]),
+    ...routes('platform', 'platform', [...tenantRecordRoutes(deps, tenants), ...requestRoutes(deps, tenants, bundles, kinds), ...deploymentRoutes(deps, tenants), ...modelRoutes(deps), modelEvidenceRoute(deps), ...usageRoutes(deps, tenants, kinds.catalogue, usage), ...trialRoutes(deps, sources)]),
     ...changeRoutes(deps, sources, 'platform', '/platform'),
   ];
 }

@@ -35,6 +35,7 @@ export class Chat {
   readonly #notice: HTMLElement;
   readonly #working: HTMLElement;
   readonly #field: HTMLTextAreaElement;
+  #suggested = false;
   readonly #send: HTMLButtonElement;
   readonly #title: HTMLElement;
   readonly #close: HTMLButtonElement;
@@ -100,7 +101,7 @@ export class Chat {
   }
 
   /** Starts a conversation: at first, and again when somebody else signed in, because a session belongs to one customer. */
-  async start(locale: string | undefined): Promise<void> {
+  async start(locale: string | undefined, question?: string): Promise<void> {
     const conversation = ++this.#conversation;
     this.#session = undefined;
     this.#people.begin(undefined);
@@ -109,6 +110,9 @@ export class Chat {
     this.#busy = 0;
     this.#log.replaceChildren();
     if (locale !== undefined) this.#speak(locale);
+    // Once only, and never over what somebody is writing: a question that was sent or removed does not come back.
+    if (question !== undefined && !this.#suggested && this.#field.value === '') this.#field.value = question;
+    this.#suggested ||= question !== undefined;
     this.#work(1, this.#texts.opening);
     try {
       const opened = await this.#options.client.open(locale);

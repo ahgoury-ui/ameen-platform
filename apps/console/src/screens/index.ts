@@ -10,7 +10,8 @@ import { knowledgeScreens } from './knowledge.js';
 import { billingScreens, planScreens } from './plan.js';
 import { platformScreens } from './platform.js';
 import { serveScreens } from './serve.js';
+import { trialScreens } from './trials.js';
 import { watchScreens } from './watch.js';
 import { workflowScreens } from './workflows.js';
 
-export const SCREENS: readonly Screen[] = Object.freeze([...watchScreens, ...evidenceScreens, ...figureScreens, ...planScreens, ...serveScreens, ...caseScreens, ...channelScreens, ...workflowScreens, ...connectScreens, ...contentScreens, ...knowledgeScreens, ...accessScreens, ...platformScreens, ...billingScreens]);
+export const SCREENS: readonly Screen[] = Object.freeze([...watchScreens, ...evidenceScreens, ...figureScreens, ...planScreens, ...serveScreens, ...caseScreens, ...channelScreens, ...workflowScreens, ...connectScreens, ...contentScreens, ...knowledgeScreens, ...accessScreens, ...platformScreens, ...billingScreens, ...trialScreens]);

@@ -8,6 +8,7 @@ import { ErrorCodes, PlatformError, isSecretRef } from '@ameen/kernel';
 import { DEFAULT_KNOWLEDGE_LIMITS, PICTURE_LANGUAGES, type KnowledgeLimits, type Nearness, type PictureLanguage } from '@ameen/knowledge';
 import { PROVIDER_API } from './whatsapp/settings.js';
 import { DEFAULT_READING, type ReadingSettings } from './reader/index.js';
+import { readSignUp, type TrialsSetting } from './trials/settings.js';
 import { readSpeechProviders, type SpeechProvider } from './voice/providers.js';
 
 /** A remote secret store, by its scheme, with the settings of its adapter. */
@@ -35,6 +36,8 @@ export interface OperatorSettings {
   readonly reservedHosts: readonly string[];
   /** The host name of the operator's own console. Reserved like the others. Without one, there is none. */
   readonly consoleHost?: string;
+  /** Trials that somebody makes by signing up. Without it there are none; with it two people still have to open it. */
+  readonly signUp?: TrialsSetting;
   /** References to the secrets mixed into the hashes of API keys, newest first. An old one stays until no key made with it is in use. */
   readonly apiKeyPeppers: readonly string[];
   /** Purposes a customer must have agreed to before an action that is not public runs for them. */
@@ -142,7 +145,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
   } catch {
     throw invalid('the file', 'is not JSON');
   }
-  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge', 'whatsappApi', 'speech', 'invoicesKeptMonths']);
+  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge', 'whatsappApi', 'speech', 'invoicesKeptMonths', 'signUp']);
   const texts = (key: string): readonly string[] => {
     const list = root[key] ?? [];
     if (!isTexts(list)) throw invalid(key, 'must be a list of texts');
@@ -168,6 +171,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
     platformIssuers: issuers,
     reservedHosts: texts('reservedHosts'),
     ...(consoleHost === undefined ? {} : { consoleHost: consoleHost as string }),
+    ...(root['signUp'] === undefined ? {} : { signUp: readSignUp(root['signUp'], { only, invalid, schemes, consoleHost: consoleHost as string | undefined }) }),
     apiKeyPeppers: peppers,
     requiredConsent: texts('requiredConsent'),
     whatsappApi: readApi(root['whatsappApi'] ?? PROVIDER_API),

@@ -270,9 +270,38 @@ test('the frame hears its parent only, keeps to the first page, and asks it for 
   hear({ type: 'ameen:token', token: 'abc' });
   assert.equal(await token, 'abc');
   assert.equal(await bridge.token(false), 'abc');
+  hear({ type: 'ameen:start', question: 'Where is my order?' });
+  hear({ type: 'ameen:start', question: 'x'.repeat(301) });
+  hear({ type: 'ameen:start', question: 7 });
+  assert.deepEqual(started.slice(1), [{ locale: undefined, question: 'Where is my order?' }, { locale: undefined }, { locale: undefined }]);
   hear({ type: 'ameen:start', signsIn: false });
   assert.equal(await bridge.token(false), undefined, 'signed out: the token is forgotten');
   assert.deepEqual(posted, [[{ type: 'ameen:ready' }, '*'], [{ type: 'ameen:token' }, 'https://shop.example']]);
+});
+
+test('a page may suggest a first question: it stands in the field, is not sent for the customer, and never comes back or covers what they write', async () => {
+  const { page, asked, chat } = await chatOf([json({}), json({}), json({})]);
+  const before = asked.length;
+  await chat.start('en', 'Where is my order?');
+  const [field] = page.all('textarea');
+  assert.ok(field);
+  assert.equal(field.value, 'Where is my order?');
+  assert.equal(asked.slice(before).filter(({ path }) => path.includes('messages')).length, 0);
+  field.value = 'my own words';
+  await chat.start('en', 'Where is my order?');
+  assert.equal(field.value, 'my own words');
+  field.value = '';
+  await chat.start('en', 'Where is my order?');
+  assert.equal(field.value, '');
+});
+
+test('a question that a page suggests late leaves what somebody began to write', async () => {
+  const { page, chat } = await chatOf([json({})]);
+  const [field] = page.all('textarea');
+  assert.ok(field);
+  field.value = 'my own words';
+  await chat.start('en', 'Where is my order?');
+  assert.equal(field.value, 'my own words');
 });
 
 test('the script tag: a button, a frame of the chat host, and a token for that host only', async () => {
@@ -280,6 +309,7 @@ test('the script tag: a button, a frame of the chat host, and a token for that h
   const document = new FakeDocument();
   const tag = new FakeElement('script');
   tag.src = 'https://chat.shop.example/widget.js';
+  tag.dataset['question'] = 'Where is my order?';
   document.currentScript = tag;
   const listeners: ((event: object) => void)[] = [];
   const window: Record<string, unknown> = { addEventListener: (_: string, listener: (event: object) => void) => void listeners.push(listener), dispatchEvent: () => true };
@@ -300,6 +330,7 @@ test('the script tag: a button, a frame of the chat host, and a token for that h
   hear('ameen:token');
   await tick();
   assert.deepEqual(posted.map(([message, to]) => [message['type'], message['token'], message['signsIn'], to]), [['ameen:start', undefined, true, 'https://chat.shop.example'], ['ameen:shown', undefined, undefined, 'https://chat.shop.example'], ['ameen:token', 'abc', undefined, 'https://chat.shop.example']]);
+  assert.equal(posted[0]?.[0]['question'], 'Where is my order?');
   hear('ameen:close');
   assert.equal(frame.styles.get('display'), 'none');
   assert.equal(posted.at(-1)?.[0]['type'], 'ameen:hidden', 'the frame is told, so that its microphone goes off');

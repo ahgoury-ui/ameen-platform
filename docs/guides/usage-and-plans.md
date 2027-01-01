@@ -25,7 +25,7 @@ Near a limit (at 80 %, or where the plan says) and at it, the ledger gets the en
 
 **When a limit is reached** the plan either charges for more, or takes no *new* request until the month is over. Then customers are told so in their language. They can still answer a question that is open, confirm or cancel, and go on with a person. When `callMinutes` is used up, a caller is told that only a person can be asked for, and any other new request ends the call as soon as nothing is open in it. With several servers a few turns more than the limit can get through, for ten seconds at most, and a call can be over by the step that goes on.
 
-**A person can always be asked for**, on every channel, also with a limit of 0; and so passes what is urgent: what your pack marks so, such as a stolen card, and danger in plain words. It goes to your [queue](control-plane.md#answering-customers) and counts as a turn, and nothing else of the message is answered. No model is asked: the rules of your pack have to know the words. Any other message is told how to say it. Without a queue the customer gets what they get without a plan: the action of your pack, with its questions. Only sound on the web is refused once `voiceMinutes` is used up, since somebody has to be paid to hear it; the customer writes instead. The ledger has `runtime.limit.passed` for each.
+**A person can always be asked for**, on every channel, also with a limit of 0; and so passes what is urgent: what your pack marks so, such as a stolen card, and danger in plain words. That it is "not urgent" is heeded; a word for injury, loss, theft or fraud goes to a person also where it is denied. It goes to your [queue](control-plane.md#answering-customers) and counts as a turn, and nothing else of the message is answered. No model is asked: the rules of your pack have to know the words. Any other message is told how to say it. Without a queue the customer gets what they get without a plan: the action of your pack, with its questions. Only sound on the web is refused once `voiceMinutes` is used up, since somebody has to be paid to hear it; the customer writes instead. The ledger has `runtime.limit.passed` for each.
 
 **No plan touches** erasure and access requests, exports, the archive, the ledger, the switch that stops the assistant, sign-in, roles or approvals.
 
@@ -82,7 +82,9 @@ A closed month stays closed, so no single clock may close one. The servers keep 
 - **The clock is wrong:** set it right. Nothing else is needed.
 - **The clock is right, and no server ran for more than three days, or a backup older than that was brought back:** press **Say which day it is** (`POST /platform/usage/time`). It is taken only when the server that answers has the same day itself. One person may, with a reason; the ledger has `metering.time.confirmed`.
 
-**If months were closed that are not over**, for instance because the very first round of a new platform ran with a wrong clock, everything now counts in one month far ahead, and a limit that stops turns customers away until then. No tool opens a month again. Two people of the operator repair it with what is there:
+- **A new platform, or the first start of this version:** no month is closed before its time has gone on for a day. If no person did anything at the platform in the three days before, the clock is doubted until somebody says which day it is.
+
+**If months were closed that are not over**, for instance because somebody confirmed a wrong day on a server with a wrong clock, everything now counts in one month far ahead, and a limit that stops turns customers away until then. No tool opens a month again. Two people of the operator repair it with what is there:
 
 1. Set the clock right and say which day it is.
 2. **Plans and invoices** shows for the tenant the month that is open. Give it a version of its plan **without `stop`** from that month on (two people, on the ledger of the tenant). Its customers are served again within ten seconds.
@@ -111,7 +113,7 @@ What this cannot do: the closed months keep their figures, the open one holds th
 - Sound is counted on the web, and in a call its time. A voice note on WhatsApp is not heard at all as yet.
 - Silence in a call is counted until it ends the call. When the provider's message that a call is over comes late, at most five minutes are added; when it never comes, the last stretch is free.
 - A sign-in begins another conversation, in a call too.
-- A clock that is wrong by less than three days closes a month by as much too early. The first round of a new platform takes the clock as it is.
+- A clock that is wrong by less than three days closes a month by as much too early, and one that gains less than three days from round to round takes the kept time along. One person confirms a day, together with the clock of the server that answers.
 - Whoever asks for a person in words that no rule of the pack knows is not understood at a limit: no model is asked. They are told which words to use.
 - What cannot be written to the ledger is free. A limit whose count cannot be read lets customers go on.
 - Records from before this version name no channel and no conversation.

@@ -1,5 +1,5 @@
 /** What the operator does to a tenant from outside: reading and writing its record, and working inside it for a moment. */
-import { ErrorCodes, PlatformError, canonicalJson, isPlatformError, isoTimestamp, platformScope, tenantScope, withTenant, type JsonObject, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, canonicalJson, isPlatformError, isTrialId, isoTimestamp, platformScope, tenantScope, withTenant, type JsonObject, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { notFound } from '../sections/identity.js';
 import { checkServed, checkTenantId, checkTenantRecord } from './tenant-record.js';
@@ -32,6 +32,8 @@ const NEXT: Readonly<Record<string, readonly string[]>> = { provisioning: ['prov
 export interface Tenants {
   /** `not_found` for an id nobody has, and for the platform's own. */
   known(id: string): Promise<Known>;
+  /** The same for what two people decide about a tenant: nobody decides that about a trial, which is made and ended by itself. */
+  decidedOn(id: string): Promise<Known>;
   put(id: string, value: JsonObject, version: number, by: Principal): Promise<Known>;
   /** Runs in the flow of a tenant, whatever its state. */
   inside<T>(tenant: Tenant, work: (scope: TenantScope) => Promise<T>): Promise<T>;
@@ -76,6 +78,11 @@ function erasuresOf({ platform, storage, trust, reservedScope }: ControlPlaneDep
   return { noteOf, keepNote, write };
 }
 
+/** A trial is made and ended by itself (../trials/): nobody decides anything about one in the way of a tenant, and nobody takes an id of its form. */
+export function notOfTrial(id: string): void {
+  if (isTrialId(id)) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: this is the id of a trial; one is made by signing up, and can only be ended');
+}
+
 export function createTenants(deps: ControlPlaneDeps): Tenants {
   const { platform, trust, clock, registry, reservedScope } = deps;
   const checkId = (id: string): Tenant['id'] => {
@@ -107,6 +114,10 @@ export function createTenants(deps: ControlPlaneDeps): Tenants {
       return { record: found ? { madeAt: found.tenant.createdAt, version: found.version } : null, erased: erased?.note.changeId ?? null };
     },
     actingIn: (by, tenant) => Object.freeze({ ...by, tenantId: tenant.id }),
+    async decidedOn(id) {
+      notOfTrial(id);
+      return this.known(id);
+    },
     async known(id) {
       const found = await platform.tenants.get(platformScope(), checkId(id));
       if (!found) throw notFound();
@@ -114,6 +125,7 @@ export function createTenants(deps: ControlPlaneDeps): Tenants {
     },
     async put(id, value, version, by) {
       const tenantId = checkId(id);
+      notOfTrial(tenantId);
       const checked = checkTenantRecord(deps, value);
       const found = await platform.tenants.get(platformScope(), tenantId);
       if ((found?.version ?? 0) !== version) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: the tenant was changed since it was read');

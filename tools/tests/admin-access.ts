@@ -63,6 +63,7 @@ export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<str
     'platform.model.advance': { ...OWNERS, see: 'WOU' },
     'platform.plan.set': { ...OWNERS, see: 'WOU' },
     'platform.tenant.plan': { ...OWNERS, see: 'WOU' },
+    'platform.sign_up.open': { ...OWNERS, see: 'WOU' },
   },
 };
 
@@ -236,6 +237,11 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /platform/tenants/:id/plan': ['W'],
   'GET /platform/usage': ['WOU'],
   'POST /platform/usage/time': ['W'],
+  'GET /platform/trials': ['WOU'],
+  'POST /platform/trials/sign-up': ['W'],
+  'POST /platform/trials/sign-up/close': ['W'],
+  'POST /platform/trials/find': ['W'],
+  'POST /platform/trials/:id/end': ['W'],
   'GET /platform/plans': ['WOU'],
   'POST /platform/plans': ['W'],
   'GET /platform/invoices': ['WOU'],

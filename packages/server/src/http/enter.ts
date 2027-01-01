@@ -8,6 +8,8 @@ import type { Identity } from '@ameen/identity';
 import { ErrorCodes, PlatformError, SecretValue, isPlatformError, isoTimestamp, platformScope, tenantScope, type Clock, type InboundCredential, type IsoTimestamp, type PlatformStoragePort, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
 import { RESERVED_TENANT, reservedScope } from '../platform-log.js';
 import type { Refusals } from '../refusals.js';
+import { isServedAt, trialAt } from '../trials/door.js';
+import type { TrialSignIn } from '../trials/sign-in.js';
 import { normaliseOrigin, type WebLimits, type WebSettings, type WebSettingsStore } from '../web-settings.js';
 import type { Addresses } from './address.js';
 import { AddressGate, Lines, type RateLimits } from './limits.js';
@@ -57,6 +59,8 @@ export interface EntranceOptions {
   readonly clock: Clock;
   /** The host name of the operator's own console. */
   readonly consoleHost?: string;
+  /** The domain of the trials, and who signs in to one. Without it none is served. */
+  readonly trials?: { readonly domain: string; readonly signIn: Pick<TrialSignIn, 'authenticate'> };
   /** Requests one address may send to one node in a minute, whatever they ask for. */
   readonly perAddress: number;
   /** Tokens of one address above its limit of failed sign-ins that may be under check or wait for it. Each holds a place of its tenant. */
@@ -118,9 +122,10 @@ class Door implements Entrance {
     if (!isKnown && this.#strangers.over(address)) throw new HttpError(ErrorCodes.RATE_LIMITED, 429, 'unknown_hosts', 60);
     try {
       // Only the host name says whose request this is. A credential must then be one of that tenant.
-      const tenantId = await identity.resolveTenant({ credential: { kind: 'none' }, host: name });
+      const trial = trialAt(name, this.#options.trials?.domain);
+      const tenantId = trial ?? (await identity.resolveTenant({ credential: { kind: 'none' }, host: name }));
       const tenant = tenantId === RESERVED_TENANT ? undefined : (await platform.tenants.get(platformScope(), tenantId))?.tenant;
-      if (tenant?.status !== 'active') throw new PlatformError(ErrorCodes.TENANT_MISSING, 'server: the tenant of this host is not in service');
+      if (tenant?.status !== 'active' || !isServedAt(tenant, trial, clock)) throw new PlatformError(ErrorCodes.TENANT_MISSING, 'server: the tenant of this host is not in service');
       if (this.#known.size >= MAX_KNOWN_HOSTS) this.#known.clear();
       this.#known.set(name, clock.now() + KNOWN_HOST_MS);
       return tenant;
@@ -167,13 +172,15 @@ class Door implements Entrance {
    * address, so one who has a valid token, or none, is served whatever others there do. Above the
    * limit a failure is not recorded any more, and few tokens of the address are checked at once.
    */
-  async #signIn({ scope, address }: Pick<Arrival, 'scope' | 'address'>, credential: InboundCredential): Promise<Principal> {
-    const { identity, rates } = this.#options;
-    if (credential.kind === 'none') return identity.authenticate(scope, credential);
+  async #signIn({ scope, address, tenant }: Pick<StaffArrival, 'scope' | 'address' | 'tenant'>, credential: InboundCredential, as: 'staff' | 'customer'): Promise<Principal> {
+    const { identity, rates, trials } = this.#options;
+    // A trial knows its one person and nobody else: no issuer, no key and nobody of the operator's is asked about there.
+    const authenticate: Identity['authenticate'] = tenant?.trial ? async () => (trials ? trials.signIn.authenticate(tenant, scope, credential, as) : Promise.reject(new PlatformError(ErrorCodes.UNAUTHENTICATED, 'server: trials are not served here'))) : (...given) => identity.authenticate(...given);
+    if (credential.kind === 'none') return authenticate(scope, credential);
     const failedWith = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.UNAUTHENTICATED;
     if (!(await rates.overSignIns(scope, address))) {
       try {
-        return await identity.authenticate(scope, credential);
+        return await authenticate(scope, credential);
       } catch (error) {
         if (failedWith(error)) await rates.failedSignIn(scope, address);
         throw error;
@@ -181,7 +188,7 @@ class Door implements Entrance {
     }
     return this.#checks.run(`${scope.tenantId} ${address}`, async () => {
       try {
-        return await identity.authenticate(scope, credential, { unrecorded: true });
+        return await authenticate(scope, credential, { unrecorded: true });
       } catch (error) {
         throw failedWith(error) ? rates.signInRefusal() : error;
       }
@@ -191,7 +198,7 @@ class Door implements Entrance {
   async admit(request: IncomingMessage, arrival: Arrival): Promise<Visit> {
     const { identity, rates, refusals } = this.#options;
     const { scope, address, limits } = arrival;
-    const principal = await this.#signIn(arrival, credentialOf(request));
+    const principal = await this.#signIn(arrival, credentialOf(request), 'customer');
     if (principal.kind !== 'customer') {
       refusals.note(scope, 'server.request.refused', address, { reason: 'not_a_customer', kind: principal.kind });
       throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_a_customer');
@@ -224,7 +231,7 @@ class Door implements Entrance {
 
   async admitStaff(arrival: StaffArrival, credential: InboundCredential): Promise<Principal> {
     const { rates, refusals } = this.#options;
-    const principal = await this.#signIn(arrival, credential);
+    const principal = await this.#signIn(arrival, credential, 'staff');
     // Without the minutes that clocks may differ by: a token that was signed out is remembered until its own end, not longer.
     if (principal.expiresAt !== undefined && this.#options.clock.now() >= Date.parse(principal.expiresAt)) throw new HttpError(ErrorCodes.UNAUTHENTICATED, 401, 'token_expired');
     if (principal.kind !== 'staff') {

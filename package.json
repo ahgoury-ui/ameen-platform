@@ -25,6 +25,7 @@
     "build:console": "node tools/build-console.mjs",
     "start": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs",
     "start:demo": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs --demo",
+    "start:sign-up": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs --demo --sign-up",
     "start:call": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs --demo --call",
     "start:whatsapp": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs --demo --whatsapp",
     "e2e": "tsc -b && node tools/build-console.mjs && node tools/run-e2e.mjs",

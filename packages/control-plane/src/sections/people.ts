@@ -15,7 +15,7 @@ const REQUESTS_READ = { what: 'data-requests', clearWith: 'privacy.manage' } as 
 function conversationRoutes({ runtime, gateway }: ControlPlaneDeps): readonly Route[] {
   return routes('tenant', 'conversations', [
     {
-      method: 'POST', path: '/conversations/search', permission: ['conversations.read'], writes: false, personal: CONVERSATIONS, input: { sessionId: 'text?', before: 'text?', limit: 'integer?' }, summary: 'How messages were handled, newest first, of one conversation or of all. No text of a customer is kept once a message is answered.',
+      method: 'POST', path: '/conversations/search', permission: ['conversations.read'], writes: false, trial: true, personal: CONVERSATIONS, input: { sessionId: 'text?', before: 'text?', limit: 'integer?' }, summary: 'How messages were handled, newest first, of one conversation or of all. No text of a customer is kept once a message is answered.',
       run: async ({ scope, input }) => runtime.turns(scope, { limit: input.page().limit, ...(input.has('sessionId') ? { sessionId: input.text('sessionId') } : {}), ...(input.has('before') ? { before: input.text('before') } : {}) }),
     },
     { method: 'GET', path: '/held-actions', permission: ['actions.confirm', 'conversations.handle', 'audit.read'], writes: false, personal: HELD, input: PAGE, summary: 'Actions that wait for a second person.', run: async ({ scope, input }) => gateway.held.list(scope, input.page()) },

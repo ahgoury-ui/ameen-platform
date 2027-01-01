@@ -9,6 +9,7 @@ npm ci
 npm run start:demo       # http://localhost:8090 has a page per demo tenant, each with the widget
 npm run e2e              # the same, as a script without a browser
 npm run start:whatsapp   # the demo with a telephone that writes by WhatsApp, without an account (guide "WhatsApp")
+npm run start:sign-up    # the demo with a page on which anybody makes a trial for themselves; its letters are shown, not sent (guide "Self-serve trials")
 npm run start:call       # the demo with a telephone call, without an account, and the voice in one chat (guide "Telephone")
 ```
 
@@ -74,6 +75,8 @@ A JSON file. Unknown settings are refused. Secrets are references.
 
 `invoicesKeptMonths` says for how many months invoices are kept, 12 to 360; without it nothing removes one ([Usage and plans](usage-and-plans.md#invoices)).
 
+`signUp` opens a page on which anybody makes a trial for themselves, once two people have said so; without it there is none ([Self-serve trials](trials.md)).
+
 `consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
 
 `apiKeyPeppers` names up to four secrets of at least 32 bytes in base64url that are mixed into the hashes of API keys. The first is used for new keys and all of them to check: to change one, put the new one in front and take the old one out when no key made with it is left. Without any, a production start writes a warning.
@@ -119,7 +122,7 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 <script src="https://chat.shop.example/widget.js" data-locale="ar" async></script>
 ```
 
-`data-locale` (else the page's language) and `data-label` (the button) are optional. The site's origin must be on the tenant's list. For customers who are signed in on the site:
+`data-locale` (else the page's language), `data-label` (the button) and `data-question` (a first question of at most 300 characters that stands in the field already; the customer sends it or does not) are optional. The site's origin must be on the tenant's list. For customers who are signed in on the site:
 
 ```js
 window.addEventListener('ameen-chat-ready', () => ameenChat.signIn(async () => (await fetch('/chat-token')).text()));

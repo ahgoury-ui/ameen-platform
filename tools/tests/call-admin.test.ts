@@ -74,6 +74,7 @@ test('the provider is part of what two people decide, each on the words of that 
   const status = async (body: object): Promise<number> => (await ask(SHOP, 'demo-admin', '/calls/changes', { method: 'POST', body: { version: before.version, reason: 'another line', ...body } })).status;
   const wrong: Readonly<Record<string, object>> = {
     'a provider nobody knows': { ...settings, provider: 'somebody' }, 'no key': { ...settings, publicKey: undefined }, 'an API key in place of the public one': { ...settings, publicKey: 'KEY0000-not-a-public-key' },
+    'a key in the right form that the line would refuse at every call': { ...settings, publicKey: Buffer.alloc(32).toString('base64') },
     'the way of the other one': { ...SETTINGS, provider: 'telnyx' }, 'both ways at once': { ...settings, signatureSecretRef: SETTINGS.signatureSecretRef }, 'a key for the other one': { ...SETTINGS, publicKey }, 'nothing by which it is known': { number: NUMBER, minutesPerDay: 1 },
   };
   for (const [what, body] of Object.entries(wrong)) assert.equal(await status(body), 400, what);

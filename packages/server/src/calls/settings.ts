@@ -4,7 +4,7 @@
  * passes through that provider. One person turns it off, at once. Decisions 0126 and 0130.
  */
 import { ErrorCodes, PlatformError, isoTimestamp, type ActorRef, type AuditLedgerPort, type Clock, type JsonObject, type KeyValueStore, type LocalizedText, type TenantScope } from '@ameen/kernel';
-import { TELNYX_KEY } from '@ameen/channels';
+import { isTelnyxKey } from '@ameen/channels';
 import type { Secrets } from '@ameen/model-gateway';
 
 export const CALLS_NAMESPACE = 'server.calls.settings';
@@ -75,7 +75,7 @@ function checkSettings(secrets: CallSettingsDeps['secrets'], scope: TenantScope,
   if (!Number.isSafeInteger(minutesPerDay) || (minutesPerDay as number) < 1 || (minutesPerDay as number) > MOST_MINUTES) throw invalid(`minutesPerDay is a whole number from 1 to ${MOST_MINUTES}`);
   const shared = { number, minutesPerDay: minutesPerDay as number };
   if (provider === 'telnyx') {
-    if (typeof publicKey !== 'string' || !TELNYX_KEY.test(publicKey)) throw invalid('publicKey is the public key of the account at the provider: 32 bytes in Base64, as its portal shows it');
+    if (typeof publicKey !== 'string' || !isTelnyxKey(publicKey)) throw invalid('publicKey is the public key of the account at the provider: 32 bytes in Base64, as its portal shows it');
     return { provider, ...shared, publicKey };
   }
   if (typeof ref !== 'string' || !/^[^:\s]+:./.test(ref) || !secrets.mayUse(scope, ref)) throw invalid('signatureSecretRef is not where the credentials of this tenant lie');

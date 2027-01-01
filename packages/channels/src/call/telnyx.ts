@@ -54,6 +54,16 @@ function keyOf(crypto: Checks, key: string): VerifyKey {
   }
 }
 
+/** Whether the line can check anything with it: what is set and approved is what is taken later. */
+export function isTelnyxKey(key: string, crypto: Checks = cryptoRegistry): boolean {
+  try {
+    keyOf(crypto, key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function checkSigned(crypto: Checks, { key, bytes, headers, now }: Signed): void {
   const time = oneHeader(headers, 'telnyx-timestamp');
   const signature = oneHeader(headers, 'telnyx-signature-ed25519');
@@ -85,7 +95,11 @@ function caughtOf(field: (name: string) => string | undefined): Caught {
 const escaped = (text: string): string => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
 /** No sign that XML has no place for, and no braces: the provider fills in `{{From}}` and its like, and so would say what somebody else wrote there. */
 const textOf = (text: string): string => escaped(sayable(text).replace(/[{}]/g, ' ').replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, ' '));
-const sayIt = ({ text, locale }: Say): string => `<Say voice="${voiceOf(locale)}">${textOf(text)}</Say>`;
+/** What has nothing left to say is left out: the provider may refuse a script with an empty part. */
+const sayIt = ({ text, locale }: Say): string => {
+  const words = textOf(text);
+  return words.trim() === '' ? '' : `<Say voice="${voiceOf(locale)}">${words}</Say>`;
+};
 
 function gather({ step, locale, speech, one, digits }: Listen, spoken: readonly Say[], stepUrl: (step: number) => string): string {
   const seconds = one || digits !== undefined ? CALL_LIMITS.slowKeySeconds : OPEN_SECONDS;

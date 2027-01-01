@@ -91,6 +91,7 @@ test('Telnyx: no text becomes an instruction, whoever wrote it: no tag, no sign 
   assert.equal(said('A & B &lt;Hangup/&gt; "x"'), 'A &#38; B &#38;lt;Hangup/&#38;gt; &#34;x&#34;');
   assert.equal(said('I heard: {{From}} {{#if x}}'), 'I heard:   From     #if x  ');
   assert.equal(said('a\u0000b\u001bc\ud800d\ufffee😀'), 'a b c d e😀');
+  for (const empty of ['{}', '<>', ' \u0000 ']) assert.ok(!inside(write([{ kind: 'say', text: empty, locale: 'en' }])).includes('<Say'), 'a part with nothing left to say is left out');
   assert.equal(said('x'.repeat(1500)).length, 1500);
   assert.throws(() => said('x'.repeat(1501)), { code: 'internal' });
 });

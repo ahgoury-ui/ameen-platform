@@ -10,7 +10,7 @@ export function startFrame(window: Window & typeof globalThis): void {
   const sheet = new window.CSSStyleSheet();
   sheet.replaceSync(STYLE);
   document.adoptedStyleSheets = [sheet];
-  const bridge = createBridge({ window, onStart: ({ locale }) => void chat.start(locale), onShown: () => chat.focus(), onHidden: () => chat.quiet() });
+  const bridge = createBridge({ window, onStart: ({ locale, question }) => void chat.start(locale, question), onShown: () => chat.focus(), onHidden: () => chat.quiet() });
   const client = new Client({
     fetch: (input, init) => window.fetch(input, init),
     token: (renew) => bridge.token(renew),

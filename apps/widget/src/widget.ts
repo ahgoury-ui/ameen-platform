@@ -3,6 +3,8 @@
  *
  *   <script src="https://<chat host>/widget.js" data-locale="en" async></script>
  *
+ * With `data-question`, a first question is written in the field already; nothing is sent for the customer.
+ *
  * It adds a button and, once that is pressed, a frame of the chat host. The conversation lives in
  * the frame, out of reach of the site's own scripts. `window.ameenChat` opens, closes, and signs
  * the customer in. Plain script, no module: it finds its own tag. The block keeps its names to itself.
@@ -35,6 +37,7 @@ type TokenSource = () => string | Promise<string>;
   class Launcher {
     readonly #home: string;
     readonly #locale: string | undefined;
+    readonly #question: string | undefined;
     readonly #label: string;
     readonly #button: HTMLButtonElement;
     #frame: HTMLIFrameElement | undefined;
@@ -45,6 +48,7 @@ type TokenSource = () => string | Promise<string>;
     constructor(tag: HTMLScriptElement) {
       this.#home = new URL(tag.src).origin;
       this.#locale = tag.dataset['locale'] ?? (document.documentElement.lang || undefined);
+      this.#question = tag.dataset['question'];
       this.#label = tag.dataset['label'] ?? (/^ar\b/i.test(this.#locale ?? '') ? 'محادثة' : 'Chat');
       this.#button = styled(document.createElement('button'), BUTTON);
       this.#button.type = 'button';
@@ -103,7 +107,7 @@ type TokenSource = () => string | Promise<string>;
     }
 
     #start(): void {
-      this.#tell({ type: 'ameen:start', signsIn: this.#token !== undefined, ...(this.#locale === undefined ? {} : { locale: this.#locale }) });
+      this.#tell({ type: 'ameen:start', signsIn: this.#token !== undefined, ...(this.#locale === undefined ? {} : { locale: this.#locale }), ...(this.#question === undefined ? {} : { question: this.#question }) });
     }
 
     #hear(event: MessageEvent): void {

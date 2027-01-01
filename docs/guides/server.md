@@ -119,7 +119,7 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 <script src="https://chat.shop.example/widget.js" data-locale="ar" async></script>
 ```
 
-`data-locale` (else the page's language) and `data-label` (the button) are optional. The site's origin must be on the tenant's list. For customers who are signed in on the site:
+`data-locale` (else the page's language), `data-label` (the button) and `data-question` (a first question of at most 300 characters that stands in the field already; the customer sends it or does not) are optional. The site's origin must be on the tenant's list. For customers who are signed in on the site:
 
 ```js
 window.addEventListener('ameen-chat-ready', () => ameenChat.signIn(async () => (await fetch('/chat-token')).text()));

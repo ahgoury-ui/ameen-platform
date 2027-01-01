@@ -10,6 +10,7 @@ import { seedDemoKnowledge } from './demo-knowledge.mjs';
 import { createDemoCalls } from './demo-calls.mjs';
 import { createStaffPages } from './demo-sign-in.mjs';
 import { CONSOLE_HOST, createDemoStaff } from './demo-staff.mjs';
+import { SIGN_UP_HOST, createDemoSignUp } from './demo-sign-up.mjs';
 import { createDemoSystems } from './demo-systems.mjs';
 import { createDemoWhatsApp } from './demo-whatsapp.mjs';
 
@@ -41,10 +42,12 @@ document.getElementById('in').onclick = () => ameenChat.signIn(async () => (awai
 document.getElementById('out').onclick = () => ameenChat.signOut();
 </script>`, words.tag);
 
-/** @param {readonly string[]} tenants @param {number} port @param {string} site @param {boolean} phones @param {boolean} calls */
-const homePage = (tenants, port, site, phones, calls) => page('Demo tenants', `<h1>Demo tenants</h1>
+/** @param {readonly string[]} tenants @param {number} port @param {string} site @param {boolean} phones @param {boolean} calls @param {boolean} trials */
+const homePage = (tenants, port, site, phones, calls, trials) => page('Demo tenants', `<h1>Demo tenants</h1>
 <ul>${tenants.map((tenant) => `<li><a href="/${tenant}">${tenant}</a> (<a href="/${tenant}?lang=ar" lang="ar">بالعربية</a>) – <a href="http://${tenant}.localhost:${port}/admin">its console</a>${phones ? `, <a href="/phone/${tenant}">a telephone with WhatsApp</a>` : ''}${calls ? `, <a href="/call/${tenant}">a telephone call</a>` : ''}</li>`).join('')}</ul>
 <p><a href="http://${CONSOLE_HOST}:${port}/admin">The console of the platform's operator</a></p>
+${trials ? `<h2>A trial of one's own</h2>
+<p><a href="http://${SIGN_UP_HOST}:${port}/sign-up">The page on which anybody makes one</a>. No letter is sent: <a href="/letters">here are the letters</a>.</p>` : ''}
 <p>Whoever signs in to a console here is made up, and chosen from a list.</p>
 <h2>Two systems to connect</h2>
 <p>Sign in to the console of demo-shop as demo-admin, open <em>Connect a system</em>, and give one of these. A second person, demo-admin-2, approves it.</p>
@@ -91,9 +94,9 @@ const replying = (answer) => (request, response) => {
  * Opens the site. `settings` are what the server must be started with, `seed` makes the tenants once it runs.
  * @param {number} port
  * @param {Outside} [outside] for a server that is not on this machine: the consoles are then reached over TLS as well
- * @param {{ readonly whatsapp?: boolean, readonly calls?: boolean }} [more] `whatsapp`: with a telephone that writes to the tenants; `calls`: with one that calls them; for a server on this machine that is given `environment`
+ * @param {{ readonly whatsapp?: boolean, readonly calls?: boolean, readonly signUp?: boolean }} [more] `whatsapp`: with a telephone that writes to the tenants; `calls`: with one that calls them; `signUp`: with a page on which anybody makes a trial, and one that shows its letters; for a server on this machine that is given `environment`
  */
-export async function openDemoSite(port, outside, { whatsapp = false, calls = false } = {}) {
+export async function openDemoSite(port, outside, { whatsapp = false, calls = false, signUp = false } = {}) {
   const signIn = createDemoSignIn();
   const tenants = /** @type {(keyof typeof DEMO_TENANTS)[]} */ (Object.keys(DEMO_TENANTS));
   /** @type {ReturnType<typeof createStaffPages>} */
@@ -102,6 +105,7 @@ export async function openDemoSite(port, outside, { whatsapp = false, calls = fa
   let phones;
   const line = calls ? createDemoCalls({ tenants }) : undefined;
   const systems = createDemoSystems();
+  const trials = signUp ? await createDemoSignUp(page) : undefined;
   let [api, base] = [0, ''];
   /** @param {import('node:http').IncomingMessage} request @returns {Promise<import('./demo-sign-in.mjs').Reply>} */
   const answer = async (request) => {
@@ -112,15 +116,15 @@ export async function openDemoSite(port, outside, { whatsapp = false, calls = fa
     if (system) return system;
     const phone = await phones?.answer(request);
     if (phone) return phone;
-    const called = await line?.answer(request);
-    if (called) return called;
+    const other = (await line?.answer(request)) ?? (at === 'GET /letters' ? await trials?.letters() : undefined);
+    if (other) return other;
     /** @param {string} text */
     const html = (text) => ({ status: 200, type: 'text/html', text });
     if (at === 'POST /staff/token') return pages.exchange(await formOf(request));
     if (at === 'GET /staff' || at === 'GET /staff/operator') return pages.choose(searchParams, second === 'operator');
     if (at === 'POST /staff' || at === 'POST /staff/operator') return pages.chosen(await formOf(request), second === 'operator');
     if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return { status: 200, type: 'text/plain', text: signIn.token(second, CUSTOMER, { groups: ['members'] }) };
-    if (at === 'GET /') return html(homePage(tenants, api, base, phones !== undefined, calls));
+    if (at === 'GET /') return html(homePage(tenants, api, base, phones !== undefined, calls, trials !== undefined));
     if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api, searchParams.get('lang') === 'ar' ? WORDS.ar : WORDS.en));
     return { status: 404, type: 'text/plain', text: 'not found' };
   };
@@ -139,7 +143,7 @@ export async function openDemoSite(port, outside, { whatsapp = false, calls = fa
     port: own,
     signIn,
     /** The operator's settings: where its console is, who its staff are, and that this site may be asked for a token. */
-    settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], outbound: [{ origin: url }], ...phones?.settings, ...line?.settings },
+    settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], outbound: [{ origin: url }], ...phones?.settings, ...line?.settings, ...trials?.settings },
     /** @param {Pick<import('@ameen/server').PlatformServer, 'modules' | 'address'>} server */
     async seed({ modules, address }) {
       api = address.port;
@@ -147,8 +151,8 @@ export async function openDemoSite(port, outside, { whatsapp = false, calls = fa
         const people = await seedDemoTenant(modules, { tenant, pack: DEMO_TENANTS[tenant], signIn: phones?.signIn ?? signIn, staff, origins: [url] });
         await seedDemoKnowledge(modules, { tenant, pack: DEMO_TENANTS[tenant], people });
       }
-      await phones?.open({ modules, address });
-      await line?.open({ modules, address });
+      for (const one of [phones, line]) await one?.open({ modules, address });
+      await trials?.open(address.port, staff);
     },
   });
 }

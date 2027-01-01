@@ -16,8 +16,9 @@ const parse = (signUp: object, more: object = {}) => parseOperatorSettings(JSON.
 const LETTER = { id: 'letter-1', to: 'one@visitors.example', subject: 'Your link', text: 'Hello' };
 
 test('the settings of sign-up: what is not said has a bound of its own, and what could not hold is refused', () => {
-  assert.deepEqual(parse(SIGN_UP), { ...SIGN_UP, days: 14, warnDays: 2, atOnce: 50, perDay: 20, mailsPerDay: 200, perNetwork: 5, perAddress: 3 });
+  assert.deepEqual(parse(SIGN_UP), { ...SIGN_UP, listening: {}, days: 14, warnDays: 2, atOnce: 50, perDay: 20, mailsPerDay: 200, perNetwork: 5, perAddress: 3 });
   assert.equal(parse({ ...SIGN_UP, days: 1 })?.warnDays, 0);
+  assert.equal(parse({ ...SIGN_UP, port: 'own' })?.port, 'own');
   assert.equal(parseOperatorSettings('{}', ['env']).signUp, undefined);
   const wrong: object[] = [
     { host: 'Try.demo.example' }, { host: 'localhost' }, { host: 'try.demo.example:80' }, { host: 'one.trials.demo.example' }, { trials: 'try.demo.example' }, { trials: 'demo.example' }, { packs: [] }, { packs: ['generic', 'generic'] },

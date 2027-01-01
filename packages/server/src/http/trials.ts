@@ -74,7 +74,7 @@ function signUpOf(options: TrialsHttpOptions, settings: TrialsSetting) {
     const browser = /^[\w-]{43}$/.test(held) ? held : crypto.randomToken(32);
     return { browser, cookies: [`${name}=${browser}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${BROWSER_SECONDS}${isSecure ? '; Secure' : ''}`] };
   };
-  const forms = placeOf(`*.${settings.trials}`, settings, production);
+  const forms = (): string => placeOf(`*.${settings.trials}`, settings, production);
 
   return {
     page: async (response: ServerResponse, language: Language): Promise<void> => signUpPage(response, language, await trials.offer()),
@@ -98,7 +98,8 @@ function signUpOf(options: TrialsHttpOptions, settings: TrialsSetting) {
       const code = url.searchParams.get('code') ?? '';
       const found = code.length > 100 ? undefined : await trials.look(code, browser);
       if (!found) return saidPage(response, language, 'over', { status: 404, anew: `${SIGN_UP}?lang=${language}` });
-      return openPage(response, language, { code, address: found.address, asked: found.asked, forms, cookies });
+      // The page speaks the language of the letter it was opened from, whatever the browser says.
+      return openPage(response, languageOf(url.searchParams.get('lang') ?? found.locale), { code, address: found.address, asked: found.asked, forms: forms(), cookies });
     },
     async open(request: IncomingMessage, response: ServerResponse): Promise<void> {
       const form = await formOf(request, bodyMs);

@@ -40,7 +40,7 @@ export interface Trials extends Ends {
   offer(): Promise<Offer>;
   ask(asked: Asked): Promise<Answered>;
   /** What the page behind the link says before anything is done. `address`: in part, for a browser that did not ask. */
-  look(code: string, browser: string): Promise<{ readonly address: string; readonly asked: boolean; readonly pack: string } | undefined>;
+  look(code: string, browser: string): Promise<{ readonly address: string; readonly asked: boolean; readonly pack: string; readonly locale: string } | undefined>;
   /** Makes the trial, or leads back to the one that is there. */
   open(code: string, browser: string): Promise<{ readonly is: 'open'; readonly id: string } | { readonly is: 'gone' | 'full' | 'closed' }>;
   /** When the letters that were being sent are out. */
@@ -147,7 +147,7 @@ export function createTrials(deps: ControlPlaneDeps, parts: Parts): TrialsAnd {
     ask: async (asked) => (way ? way.ask(asked) : 'closed'),
     async look(code, browser) {
       const seen = way && (await book.links.look(code, browser));
-      return seen && { address: seen.asked ? seen.link.address : inPart(seen.link.address), asked: seen.asked, pack: seen.link.pack };
+      return seen && { address: seen.asked ? seen.link.address : inPart(seen.link.address), asked: seen.asked, pack: seen.link.pack, locale: seen.link.locale };
     },
     open: async (code, browser) => (way ? way.open(code, browser) : { is: 'closed' }),
     settled: async () => void (await Promise.all([...letters])),

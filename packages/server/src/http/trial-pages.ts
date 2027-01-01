@@ -5,7 +5,7 @@ import { cryptoRegistry, type LocalizedText } from '@ameen/kernel';
 import { SAFE_HEADERS } from './reply.js';
 import { wordsIn, type Language } from './trial-texts.js';
 
-const STYLE = 'body{font:1.1rem/1.6 system-ui,sans-serif;margin:2rem auto;max-width:36rem;padding:0 1rem;color:#1b1b1b;background:#fff}button,.go{display:inline-block;font:inherit;padding:.7rem 1.2rem;border:0;border-radius:.4rem;background:#1b4d8f;color:#fff;text-decoration:none;cursor:pointer}button:focus-visible,.go:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #c25700;outline-offset:2px}input[type=email]{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #595959;border-radius:.4rem}fieldset{border:1px solid #949494;border-radius:.4rem;margin:1rem 0}label{display:block;margin:.4rem 0}.wrong{color:#a11212;font-weight:600}.ask{font-weight:600;font-size:1.2rem}nav{text-align:end}section{border-block-start:1px solid #949494;margin-block-start:2rem}';
+const STYLE = 'body{font:1.1rem/1.6 system-ui,sans-serif;margin:2rem auto;max-width:36rem;padding:0 1rem;color:#1b1b1b;background:#fff}button,.go{display:inline-block;font:inherit;padding:.7rem 1.2rem;border:0;border-radius:.4rem;background:#1b4d8f;color:#fff;text-decoration:none;cursor:pointer}button:focus-visible,.go:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #c25700;outline-offset:2px}input[type=email]{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #595959;border-radius:.4rem}input[type=radio],input[type=checkbox]{width:1.5rem;height:1.5rem;vertical-align:middle}fieldset{border:1px solid #949494;border-radius:.4rem;margin:1rem 0}label{display:block;margin:.4rem 0}.wrong{color:#a11212;font-weight:600}.ask{font-weight:600;font-size:1.2rem}nav{text-align:end}@media(min-width:56rem){.beside{margin-inline:2rem 27rem}}section{border-block-start:1px solid #949494;margin-block-start:2rem}';
 const STYLE_HASH = Buffer.from(cryptoRegistry.hash('sha-256', STYLE).value, 'base64url').toString('base64');
 const escaped = (text: string): string => text.replace(/[&<>"']/g, (one) => `&#${one.charCodeAt(0)};`);
 export const inLanguage = (text: LocalizedText | undefined, language: Language): string => text?.[language] ?? text?.['en'] ?? '';
@@ -24,7 +24,7 @@ interface More {
 function send(response: ServerResponse, language: Language, title: string, body: string, { status = 200, cookies, forms, head = '', chat = false, other }: More = {}): void {
   const words = wordsIn(language);
   const change = other === undefined ? '' : `<nav><a href="${escaped(other)}" lang="${words.otherCode}" hreflang="${words.otherCode}">${words.other}</a></nav>`;
-  const html = `<!DOCTYPE html>\n<html ${language === 'ar' ? 'lang="ar" dir="rtl"' : 'lang="en"'}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${escaped(title)}</title><style>${STYLE}</style>${head}</head><body>${change}<main><h1>${escaped(title)}</h1>${body}</main></body></html>\n`;
+  const html = `<!DOCTYPE html>\n<html ${language === 'ar' ? 'lang="ar" dir="rtl"' : 'lang="en"'}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${escaped(title)}</title><style>${STYLE}</style>${head}</head><body${chat ? ' class="beside"' : ''}>${change}<main><h1>${escaped(title)}</h1>${body}</main></body></html>\n`;
   response.writeHead(status, {
     ...SAFE_HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-length': String(Buffer.byteLength(html)),
     'content-security-policy': `default-src 'none'; style-src 'sha256-${STYLE_HASH}'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${forms === undefined ? '' : ` ${forms}`}${chat ? "; script-src 'self'; connect-src 'self'; frame-src 'self'" : ''}`,
@@ -68,7 +68,7 @@ export function trialPage(response: ServerResponse, language: Language, { endsAt
   const day = endsAt.slice(0, 10);
   const body = [
     `<p>${escaped(words.about)}</p><p>${escaped(words.ask)}</p><p class="ask">${escaped(question)}</p><p>${escaped(words.chat)}</p><noscript><p class="wrong">${escaped(words.noScript)}</p></noscript>`,
-    linkTo('/admin', words.console), `<p>${escaped(words.consoleHow)}</p>`,
+    linkTo(`/admin?lang=${language}`, words.console), `<p>${escaped(words.consoleHow)}</p>`,
     `<p>${escaped(words.until)} <time datetime="${day}" dir="ltr">${day}</time>. ${escaped(words.untilHow)}</p>`,
     `<section><h2>${escaped(words.end)}</h2>${notSure ? `<p class="wrong" role="alert">${escaped(words.notSure)}</p>` : ''}<form method="post" action="/trial/end"><input type="hidden" name="lang" value="${language}"><p>${escaped(words.endHow)}</p><label><input type="checkbox" name="sure" value="yes" required> ${escaped(words.sure)}</label><p><button>${escaped(words.endButton)}</button></p></form></section>`,
   ].join('');

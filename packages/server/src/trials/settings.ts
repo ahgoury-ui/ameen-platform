@@ -10,8 +10,10 @@ export interface TrialsSetting extends Omit<SignUpSettings, 'models'> {
   readonly host: string;
   /** The domain below which every trial has its host. */
   readonly trials: string;
-  /** On one's own computer: the port the browser uses. */
-  readonly port?: number;
+  /** On one's own computer: the port the browser uses. `own` is the one this server was given when it began to listen. */
+  readonly port?: number | 'own';
+  /** Filled in when the server listens. */
+  readonly listening: { port?: number };
   readonly mail: MailSetting;
   readonly models?: { readonly routes: readonly string[]; readonly dailyTokens: number };
 }
@@ -54,7 +56,7 @@ export function readSignUp(value: unknown, tools: Tools): TrialsSetting {
   for (const other of [host, ...(consoleHost === undefined ? [] : [consoleHost])]) if (other === trials || other.endsWith(`.${trials}`)) throw invalid('signUp.trials', 'must be a domain for trials and nothing else');
   // Two sign-ins on one host would share their cookies.
   if (host === consoleHost) throw invalid('signUp.host', 'must be another host than consoleHost');
-  if (port !== undefined && !isWhole(port, 1, 65_535)) throw invalid('signUp.port', 'must be the number of a port');
+  if (port !== undefined && port !== 'own' && !isWhole(port, 1, 65_535)) throw invalid('signUp.port', 'must be the number of a port, or own');
   if (!isNames(packs)) throw invalid('signUp.packs', 'must list the packs somebody can choose from');
   const numbers = Object.fromEntries(Object.entries(NUMBERS).map(([name, [usual, least, most]]) => {
     const wanted = given[name] ?? usual;
@@ -62,7 +64,7 @@ export function readSignUp(value: unknown, tools: Tools): TrialsSetting {
     return [name, wanted];
   })) as unknown as Numbers;
   if (numbers.warnDays >= numbers.days && given['warnDays'] !== undefined) throw invalid('signUp.warnDays', 'must be less than signUp.days');
-  return { host, trials, packs, ...numbers, warnDays: Math.min(numbers.warnDays, numbers.days - 1), mail: readMail(given['mail'], tools), ...(port === undefined ? {} : { port }), ...(models === undefined ? {} : { models: readModels(models, tools) }) };
+  return { host, trials, packs, listening: {}, ...numbers, warnDays: Math.min(numbers.warnDays, numbers.days - 1), mail: readMail(given['mail'], tools), ...(port === undefined ? {} : { port }), ...(models === undefined ? {} : { models: readModels(models, tools) }) };
 }
 
 function readModels(value: unknown, { only, invalid }: Tools): NonNullable<TrialsSetting['models']> {

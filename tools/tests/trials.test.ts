@@ -37,8 +37,8 @@ test('an address is enough for a trial: the link of the letter makes it, and lea
   assert.equal(letter?.to, ADDRESS);
   assert.match(letter.text, /^http:\/\/try\.localhost\/sign-up\/open\?code=[\w-]{43}$/m);
   const code = await world.code();
-  assert.deepEqual(await world.trials.look(code, 'browser-one'), { address: ADDRESS, asked: true, pack: 'bank' });
-  assert.deepEqual(await world.trials.look(code, 'another'), { address: 'v…@visitors.example', asked: false, pack: 'bank' }, 'whoever did not ask is shown enough to know whether it is theirs');
+  assert.deepEqual(await world.trials.look(code, 'browser-one'), { address: ADDRESS, asked: true, pack: 'bank', locale: 'en' });
+  assert.deepEqual(await world.trials.look(code, 'another'), { address: 'v…@visitors.example', asked: false, pack: 'bank', locale: 'en' }, 'whoever did not ask is shown enough to know whether it is theirs');
   assert.deepEqual((await world.left()).tenants, [], 'looking makes nothing');
 
   const opened = await world.trials.open(code, 'browser-one');
@@ -47,7 +47,8 @@ test('an address is enough for a trial: the link of the letter makes it, and lea
   await isWhole(world, opened.id);
   const { displayName, trial, locales, defaultLocale, createdAt } = await tenantOf(world, opened.id);
   assert.deepEqual([displayName, defaultLocale, locales.includes('ar')], [`Trial ${opened.id.slice(6, 10)}`, 'en', true], 'no word of the visitor\'s is in its name');
-  assert.equal(Date.parse(trial?.endsAt ?? '') - Date.parse(createdAt), 14 * DAY);
+  // Two readings of the clock, one after the other.
+  assert.ok(Math.abs(Date.parse(trial?.endsAt ?? '') - Date.parse(createdAt) - 14 * DAY) < MINUTE);
 
   assert.deepEqual(await world.trials.open(code, 'browser-one'), opened, 'pressed again it is the same');
   assert.deepEqual([await world.trials.open(code, 'another'), await world.trials.look(code, 'another')], [{ is: 'gone' }, undefined], 'and nobody else\'s');

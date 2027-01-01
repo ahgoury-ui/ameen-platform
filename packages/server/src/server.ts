@@ -253,6 +253,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     const exporter = role === 'edge' ? undefined : createExporter({ platform: modules.store.platform, delivery: modules.securityExport.delivery, telemetry: telemetry.port, log, now: () => clock.now() });
     const http = httpServer(listener, config);
     const port = await listen(http, server.host, server.port);
+    if (modules.settings.signUp) modules.settings.signUp.listening.port = port;
     monitor.start();
     worker?.start();
     if (worker) caretaker.start();

@@ -12,7 +12,10 @@ export const SIGN_UP = '/sign-up';
 export const SIGN_UP_OPEN = '/sign-up/open';
 
 /** Where a browser finds a host of this deployment. A port is only named on one's own computer. */
-export const placeOf = (host: string, { port }: Pick<TrialsSetting, 'port'>, production: boolean): string => `${isSecureHost(host, production) ? 'https' : 'http'}://${host}${port === undefined ? '' : `:${port}`}`;
+export const placeOf = (host: string, { port, listening }: Pick<TrialsSetting, 'port' | 'listening'>, production: boolean): string => {
+  const own = port === 'own' ? listening.port : port;
+  return `${isSecureHost(host, production) ? 'https' : 'http'}://${host}${own === undefined ? '' : `:${own}`}`;
+};
 export const hostOfTrial = ({ trials }: Pick<TrialsSetting, 'trials'>, id: string): string => `${id}.${trials}`;
 /** Names nobody else may have: the page, and the whole domain of the trials. */
 export const hostsOfTrials = (signUp: TrialsSetting | undefined): readonly string[] => (signUp ? [signUp.host, signUp.trials, `.${signUp.trials}`] : []);
@@ -27,7 +30,7 @@ export interface SignUpDeps {
 export function signUpOf({ signUp }: OperatorSettings, { config, outbound, secrets, packs }: SignUpDeps): SignUp | undefined {
   if (!signUp) return undefined;
   const production = config.environment === 'production';
-  const { mail, packs: offered, models, ...rest } = signUp;
+  const { mail, packs: offered, models, port: _port, listening: _listening, ...rest } = signUp;
   const wrong = (detail: string): PlatformError => new PlatformError(ErrorCodes.VALIDATION_FAILED, `operator settings: ${detail}`);
   if (production && 'directory' in mail) throw wrong('signUp.mail needs an address that sends letters: a directory sends nothing');
   if (production && signUp.port !== undefined) throw wrong('signUp.port is for one\'s own computer');

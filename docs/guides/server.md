@@ -41,6 +41,8 @@ Recipes for the image and for one machine are in the guide [Deploy](deploy.md).
 
 A deployment whose settings are unsafe or incomplete does not start, and says everything that is wrong at once.
 
+A system that none of the built-in connectors can reach gets one of your own, which a program of yours gives to `runServer` as `connectors`: [Write a connector](write-a-connector.md).
+
 ### If a start does not end
 
 The log begins with `process.loading` and `server.starting`; then one `server.start.stage` line as each stage begins, with the milliseconds since the start: `settings`, `store`, `signing_key`, `packs`, `models`, `switch`, `listener`. A start that takes longer than `START_TIMEOUT_MS` (two minutes) writes `server.start.timeout` with the stage it was in, and the process ends with 1. A stop signal during the start ends it at once, with 0.

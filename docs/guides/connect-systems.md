@@ -119,5 +119,5 @@ The console uses `/admin/api/connect/drafts` and the paths below it; `/admin/ope
 - Names are understood in English, with the words a pack adds. With other names more is marked as personal.
 - The packs understand little Arabic without a model (see [Packs](packs.md#evaluation-sets)). A request in Arabic that no rule knows can then go to one of your phrases, so write whole wishes.
 - An action of your own is confirmed by the customer when it changes something. A fresh sign-in is asked only if you add a rule for it.
-- Not in the wizard: actions that run as the caller, databases and files (see [Action gateway](action-gateway.md)), taking a published action away.
+- Not in the wizard: actions that run as the caller, databases and files (see [Action gateway](action-gateway.md)), a system that needs code ([Write a connector](write-a-connector.md)), taking a published action away.
 - Tool servers over stdio, their resources and prompts are not supported.

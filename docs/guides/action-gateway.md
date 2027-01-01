@@ -139,6 +139,8 @@ A REST connector and its bindings:
 | `csv` | filter values by pointer | `views: { name: { where: { column: '/pointer' }, columns, maxRows } }`. `location` is a file name below `<filesRoot>/<tenant id>/` |
 | `sqlserver`, `excel` | as `postgres`, as `csv` with `sheet` | **No driver and no parser ship.** Offered only when the server passes `connectors.sqlServer` (a client factory) or `connectors.excel` (a reader). Otherwise a binding to them is refused |
 
+A system that none of these can reach needs a connector of your own, which is given to the server when it starts: [Write a connector](write-a-connector.md).
+
 **Run as the caller.** With `runAs: 'caller'` the customer's own token is exchanged for a credential for the connector's `audience`. Without the customer present, in person or through the customer's own agent, the call is refused with `credential_missing`. The connector's own credential is never used in its place. Only the `rest` kind can run as the caller. Every other kind, a pack hook, and any executor or adapter that does not declare it (`runsAsCaller`, `carriesDelegated`) refuses such a binding with `credential_missing`.
 
 **A PostgreSQL connection secret** is a whole address, `postgres://user:password@host[:port]/database`. All four parts are required. Nothing is taken from `PG*` variables or a password file of the server's process.

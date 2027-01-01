@@ -6,8 +6,10 @@
  * the offline provider, which knows no speech. For demonstrations only.
  */
 import { randomBytes } from 'node:crypto';
+import { callWords } from '@ameen/channels';
 import { platformScope, tenantScope, withTenant } from '@ameen/kernel';
 import { callPage } from './call-page.mjs';
+import { telnyxForm, telnyxKeys } from './call-simulator-telnyx.mjs';
 import { createCallSimulator } from './call-simulator.mjs';
 import { demoStaff } from './demo.mjs';
 import { send } from './http-client.mjs';
@@ -39,13 +41,16 @@ class Line {
   /** @type {Map<string, Call>} */
   #calls = new Map();
 
-  /** @param {string} tenant @param {string} number @param {() => Address} address */
-  constructor(tenant, number, address) {
+  /** @param {string} tenant @param {string} number @param {() => Address} address @param {boolean} telnyx */
+  constructor(tenant, number, address, telnyx) {
+    const keys = telnyx ? telnyxKeys() : undefined;
     this.number = number;
-    this.secret = randomBytes(32).toString('hex');
+    this.secret = keys?.secret ?? randomBytes(32).toString('hex');
     this.ref = `env:${tenant}_CALL_SIGNATURE`;
+    /** What the console asks for. @type {Readonly<Record<string, string>>} */
+    this.values = keys ? { provider: 'telnyx', number, publicKey: keys.publicKey } : { number, signatureSecretRef: this.ref };
     this.simulator = createCallSimulator({
-      secret: this.secret, number, ask: async (path, body, headers) => {
+      secret: this.secret, number, ...(keys ? { form: telnyxForm({ failover: callWords('cut', 'en') }) } : {}), ask: async (path, body, headers) => {
         const answer = await send(address(), `${tenant}.localhost:${address().port}`, path, { body, headers });
         this.status = answer.status;
         return answer;
@@ -89,23 +94,23 @@ async function turnOn({ store, policy: { approvals }, calls, voice }, tenant, li
   const [maker, checker] = [demoStaff('demo-admin', tenant, ['tenant_admin']), demoStaff('demo-privacy', tenant, ['privacy'])];
   await withTenant(known, async () => {
     for (const { kind, channel, settings } of [
-      { kind: 'channel.calls.set', channel: calls, settings: { number: line.number, signatureSecretRef: line.ref, minutesPerDay: 600 } },
+      { kind: 'channel.calls.set', channel: calls, settings: { ...line.values, minutesPerDay: 600 } },
       { kind: 'channel.voice.set', channel: voice, settings: { provider: 'offline', minutesPerDay: 60 } },
     ]) {
       const { version } = await channel.settings.view(scope);
-      const change = await approvals.submit(scope, { kind, payload: { settings, replaces: version, passes: { ...channel.passes } }, reason: 'a demonstration without an account', maker });
+      const change = await approvals.submit(scope, { kind, payload: { settings, replaces: version, passes: { ...('passesFor' in channel ? channel.passesFor(settings) : channel.passes) } }, reason: 'a demonstration without an account', maker });
       await approvals.decide(scope, change.id, { checker, approve: true });
       await approvals.apply(scope, change.id, { by: maker });
     }
   });
 }
 
-/** @param {{ readonly tenants: readonly string[] }} options */
-export function createDemoCalls({ tenants }) {
+/** @param {{ readonly tenants: readonly string[], readonly telnyx?: boolean }} options */
+export function createDemoCalls({ tenants, telnyx = false }) {
   /** @type {Address} */
   let address = { host: '127.0.0.1', port: 0 };
   // Numbers of a country code that nobody has.
-  const lines = new Map(tenants.map((tenant, index) => [tenant, new Line(tenant, String(99955500101 + index), () => address)]));
+  const lines = new Map(tenants.map((tenant, index) => [tenant, new Line(tenant, String(99955500101 + index), () => address, telnyx)]));
   return Object.freeze({
     environment: Object.fromEntries([...lines.values()].map(({ ref, secret }) => [ref.slice('env:'.length), secret])),
     settings: { tenantSecretPrefixes: { env: '{tenant}_' } },
@@ -115,7 +120,7 @@ export function createDemoCalls({ tenants }) {
       const [first, tenant = '', rest] = pathname.slice(1).split('/');
       const line = first === 'call' && rest === undefined ? lines.get(tenant) : undefined;
       if (!line) return undefined;
-      if (request.method === 'GET') return { status: 200, type: 'text/html', text: callPage(tenant, { number: line.number, signatureSecretRef: line.ref }, tenant === ON_FROM_THE_START, searchParams.get('lang') === 'ar' ? 'ar' : 'en') };
+      if (request.method === 'GET') return { status: 200, type: 'text/html', text: callPage(tenant, line.values, tenant === ON_FROM_THE_START, searchParams.get('lang') === 'ar' ? 'ar' : 'en') };
       // JSON only: no other page of the browser can send it here.
       if (request.method !== 'POST' || request.headers['content-type'] !== 'application/json') return json(400, { error: 'not_usable' });
       const told = await line.act(await bodyOf(request));

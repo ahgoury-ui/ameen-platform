@@ -63,6 +63,7 @@ export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<str
     'platform.model.advance': { ...OWNERS, see: 'WOU' },
     'platform.plan.set': { ...OWNERS, see: 'WOU' },
     'platform.tenant.plan': { ...OWNERS, see: 'WOU' },
+    'platform.sign_up.open': { ...OWNERS, see: 'WOU' },
   },
 };
 

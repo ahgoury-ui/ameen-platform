@@ -275,7 +275,7 @@ function callsOf(input: ModulesInput, { store, trust, secrets, identity, registr
 
 function meteringOf({ clock, log }: ModulesInput, { storage, trust, models }: Pick<Modules, 'trust' | 'models'> & Pick<StoreAdapter, 'storage'>): Pick<Modules, 'metering'> & { readonly onUsageTrouble: (what: string, error: unknown) => void } {
   const onUsageTrouble = (what: string, error: unknown): void => log('error', 'usage.trouble', { what, ...errorFields(error) });
-  return { onUsageTrouble, metering: createMetering({ storage, ledger: trust.ledger, usage: models.usage, clock, onTrouble: (scope, error) => onUsageTrouble(`limit of ${scope.tenantId}`, error) }) };
+  return { onUsageTrouble, metering: createMetering({ storage, ledger: trust.ledger, usage: models.usage, clock, home: () => reservedScope(platformScope()), onDoubt: (error) => onUsageTrouble('the clock of this server', error), onTrouble: (scope, error) => onUsageTrouble(`limit of ${scope.tenantId}`, error) }) };
 }
 
 /** Longer than a turn may take, with what is sent for it. */

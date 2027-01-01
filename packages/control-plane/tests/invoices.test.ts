@@ -138,10 +138,11 @@ test('an invoice whose time is over goes once, also when a server stops on the w
       await round();
       at.keepsMonths = 12;
       at.time.now = Date.parse('2028-02-01T00:30:00.000Z');
+      await at.passed();
       // The months between are closed first.
       Object.assign(at.failing, { left: Infinity });
       const { metering, usage } = at.server();
-      await at.server().inside(() => metering.meter.close(SHOP));
+      await at.server().inside(() => metering.meter.close(SHOP, { overBy: at.time.now }));
       Object.assign(at.failing, { left: write, how, reached: false });
       await usage.invoices.sweep().catch(() => undefined);
       reached = at.failing.reached;
@@ -169,7 +170,7 @@ test('what models cost the operator is in no part of an invoice: not for the sys
   at.time.now = JANUARY;
   at.called('0.1');
   at.time.now = FEBRUARY;
-  await at.server().inside(({ meter }) => meter.close(SHOP));
+  await at.server().inside(({ meter }) => meter.close(SHOP, { overBy: FEBRUARY }));
   const [closed] = await at.server().inside(({ meter }) => meter.closed(SHOP));
   assert.equal(closed?.figures.models[0]?.calls, 1, 'there is something to leave out');
   const kept = await round();

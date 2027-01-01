@@ -20,7 +20,7 @@ test('a customer writes, and the tenant has a plan of which one turn is included
   const data = { from: monthOf(clock.now()), plan: { ...PLAN, version: 1, measures: { turns: { included: 1, above: 'stop' } } }, over: 0 };
   await withTenant(tenant, async () => {
     await trust.ledger.append(SHOP, { type: 'metering.plan.set', actor: { kind: 'system', id: 'test' }, subject: 'settings:plan', data, occurredAt: isoTimestamp(clock) });
-    await metering.tend(SHOP);
+    await metering.tend(SHOP, clock.now());
   });
 });
 

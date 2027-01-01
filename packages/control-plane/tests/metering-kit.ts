@@ -5,6 +5,7 @@ import { MemoryStore, type StoreAdapter } from '@ameen/store';
 import { LEDGER_STREAM, Recounter, createLocalSigner, createTrust, type LedgerRecord, type PlatformEventLog, type Recount } from '@ameen/trust';
 import { createMetering, type Metering } from '../src/metering/index.js';
 import { INVOICES, type Invoice } from '../src/metering/invoices.js';
+import { METERING } from '../src/metering/meter.js';
 import { createTenantUsage, type TenantUsage, type UsageDeps } from '../src/metering/usage.js';
 import { readPlan } from '../src/metering/plans.js';
 
@@ -57,6 +58,10 @@ export interface Office {
   readonly billing: ReturnType<typeof standIn>;
   readonly keys: readonly PublicKeyRecord[];
   readonly tenants: Record<string, Tenant>;
+  /** No server made a round since the last one, or the clock jumped. Without this the time a test sets has passed as it does where servers run. */
+  jumped: boolean;
+  /** The rounds of other servers while the time went by: in each `tend`, if not `jumped`. */
+  passed(): Promise<void>;
   /** For how many months the operator keeps invoices. */
   keepsMonths: number | undefined;
   /** One more server on the same store. */
@@ -118,8 +123,14 @@ export async function office(stores: readonly StoreAdapter[] = [new MemoryStore(
   for (const tenant of Object.values(tenants)) await store.platform.tenants.put(platformScope(), tenant, { ifVersion: 0 });
   const inside = <T>(work: () => Promise<T>, tenant = 'demo-shop'): Promise<T> => withTenant(tenants[tenant] as Tenant, work);
   let opened = 0;
+  /** The rounds of other servers while the time went by. */
+  async function passed(): Promise<void> {
+    const found = await store.storage.documents.get<JsonObject>(HOME, METERING, 'time');
+    if (!found || made.jumped || time.now - Date.parse(String(found.value['time'])) < 24 * HOUR) return;
+    await store.storage.documents.put(HOME, METERING, 'time', { ...found.value, time: new Date(time.now - HOUR).toISOString() }, { ifVersion: found.version });
+  }
   const made: Office = {
-    keepsMonths: undefined, meanwhile: undefined, store, time, failing, trouble, billing, tenants, keys: await signer.publicKeys(),
+    jumped: false, passed, keepsMonths: undefined, meanwhile: undefined, store, time, failing, trouble, billing, tenants, keys: await signer.publicKeys(),
     onPlatform: async (type) => (await ledger.read(platformScope(), { limit: 1000 })).records.filter(({ kind, body }) => kind === 'entry' && (type === undefined || body['type'] === type)).map(({ body }) => body),
     server(own = billing) {
       const of = stores[(opened += 1) % stores.length] as StoreAdapter;
@@ -131,9 +142,10 @@ export async function office(stores: readonly StoreAdapter[] = [new MemoryStore(
         await other?.();
         return (calls.get(tenantId) ?? []).filter(({ sequence }) => Number(sequence) > afterSequence).slice(0, limit);
       } };
-      const metering = createMetering({ storage, ledger: trust.ledger, usage: usage as never, clock, onTrouble: ({ tenantId }) => void trouble.push(`limit of ${tenantId}`) });
+      const metering = createMetering({ storage, ledger: trust.ledger, usage: usage as never, clock, home: () => HOME, onDoubt: () => void trouble.push('the clock'), onTrouble: ({ tenantId }) => void trouble.push(`limit of ${tenantId}`) });
       const deps = { storage, platform: of.platform, trust, clock, crypto: cryptoRegistry, reservedScope: () => HOME, metering, billing: own, onUsageTrouble: (what: string) => void trouble.push(what), ...(made.keepsMonths === undefined ? {} : { invoicesKeptMonths: made.keepsMonths }) } as unknown as UsageDeps;
-      return { metering, usage: createTenantUsage(deps, { inside: (tenant, work) => withTenant(tenant, () => work(tenantScope(tenant.id))) }), inside: (work, tenant) => inside(() => work(metering), tenant) };
+      const billed = createTenantUsage(deps, { inside: (tenant, work) => withTenant(tenant, () => work(tenantScope(tenant.id))) });
+      return { metering, usage: { ...billed, tend: async (stopped) => (await passed(), billed.tend(stopped)) }, inside: (work, tenant) => inside(() => work(metering), tenant) };
     },
     entry: (type, data, tenant = 'demo-shop') => inside(async () => void (await ledger.append(tenantScope(tenant), { type, actor: by, subject: 'x', data, occurredAt: new Date(time.now).toISOString() })), tenant),
     turn: (requestId, more = {}, tenant) => made.entry('runtime.turn.completed', { requestId, status: 'answered', channel: 'web', ...more }, tenant),

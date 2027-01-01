@@ -71,10 +71,10 @@ export function createTenantUsage(deps: UsageDeps, tenants: Pick<Tenants, 'insid
   const { metering, platform, clock, storage: { documents } } = deps;
   const { meter } = metering;
   const onTrouble = (what: string, error: unknown): void => deps.onUsageTrouble(what, error);
-  const invoices = createInvoices({ ...deps, onTrouble, inside: tenants.inside, closed: (scope) => meter.closed(scope) });
+  const invoices = createInvoices({ ...deps, onTrouble, inside: tenants.inside, closed: (scope) => meter.closed(scope), overBy: metering.time.now });
 
-  async function tendOne(tenant: Tenant): Promise<void> {
-    await tenants.inside(tenant, (scope) => metering.tend(scope));
+  async function tendOne(tenant: Tenant, overBy: number): Promise<void> {
+    await tenants.inside(tenant, (scope) => metering.tend(scope, overBy));
     await invoices.make(tenant);
   }
   async function invoicesOf(scope: TenantScope): Promise<ReadonlyMap<string, JsonObject>> {
@@ -85,6 +85,8 @@ export function createTenantUsage(deps: UsageDeps, tenants: Pick<Tenants, 'insid
   return Object.freeze({
     invoices,
     async tend(stopped = () => false) {
+      await metering.time.round().catch((error: unknown) => onTrouble('the time by which months are closed', error));
+      const overBy = await metering.time.now();
       let cursor: string | undefined;
       const own = deps.reservedScope(platformScope()).tenantId;
       do {
@@ -92,14 +94,15 @@ export function createTenantUsage(deps: UsageDeps, tenants: Pick<Tenants, 'insid
         for (const tenant of page.items) {
           if (stopped()) return;
           // One in trouble does not keep the others from being counted.
-          if (tenant.id !== own && tenant.status !== 'provisioning' && tenant.status !== 'deleted') await tendOne(tenant).catch((error: unknown) => onTrouble(`tenant ${tenant.id}`, error));
+          if (tenant.id !== own && tenant.status !== 'provisioning' && tenant.status !== 'deleted') await tendOne(tenant, overBy).catch((error: unknown) => onTrouble(`tenant ${tenant.id}`, error));
         }
         cursor = page.cursor;
       } while (cursor !== undefined);
       await invoices.sweep();
     },
     async settle(tenant) {
-      await tenants.inside(tenant, (scope) => meter.close(scope, { final: true }));
+      const overBy = await metering.time.now();
+      await tenants.inside(tenant, (scope) => meter.close(scope, { overBy, final: true }));
       await invoices.make(tenant);
     },
     async now(scope) {

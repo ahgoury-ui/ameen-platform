@@ -45,13 +45,20 @@ export function usageRoutes(deps: ControlPlaneDeps, tenants: Tenants, catalogue:
   const { invoices } = usage;
   return [
     {
-      ...see, path: '/platform/usage', input: PAGE, summary: 'What each tenant used in the month that runs, its plan, how near its limits are, and what its calls to models cost the operator in the last closed month. It is as old as the last count, a few minutes.',
+      ...see, path: '/platform/usage', input: PAGE, summary: 'What each tenant used in the month that runs, its plan, how near its limits are, and what its calls to models cost the operator in the last closed month. It is as old as the last count, a few minutes. `time`: the time by which months are closed, and a clock that was not believed.',
       async run({ input }) {
         const page = await platform.tenants.list(platformScope(), input.page());
         const own = reservedScope(platformScope()).tenantId;
         const items: JsonObject[] = [];
         for (const tenant of page.items) if (tenant.id !== own) items.push(await usage.overview(tenant));
-        return { items, ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
+        return { items, time: await deps.metering.time.view(), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
+      },
+    },
+    {
+      ...manage, path: '/platform/usage/time', input: { today: 'text', reason: 'reason' }, summary: 'Says which day it is, when the clock of a server was not believed. Taken only when the server that is asked says the same. One person may; it is on record with the reason.',
+      async run({ by, input }) {
+        await deps.metering.time.confirm(input.text('today'), actorOf(by), input.text('reason'));
+        return { time: await deps.metering.time.view() };
       },
     },
     ...planRoutes(deps, tenants, catalogue),

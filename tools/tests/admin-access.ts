@@ -235,6 +235,7 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /platform/tenants/:id/ledger/recovery': ['W'],
   'POST /platform/tenants/:id/plan': ['W'],
   'GET /platform/usage': ['WOU'],
+  'POST /platform/usage/time': ['W'],
   'GET /platform/plans': ['WOU'],
   'POST /platform/plans': ['W'],
   'GET /platform/invoices': ['WOU'],

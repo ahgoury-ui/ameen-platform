@@ -5,6 +5,7 @@ import { platformScope, tenantScope, type JsonObject, type PublicKeyRecord } fro
 import { verifyUsage, type Checked } from '../verify-usage.mjs';
 import { createCallSimulator, type CallSimulator } from '../lib/call-simulator.mjs';
 import { send } from '../lib/http-client.mjs';
+import { reservedScope } from '../../packages/server/src/platform-log.js';
 import { PLATFORM, type AdminWorld } from './admin-helpers.js';
 import { NUMBER, SECRET, SETTINGS } from './call-kit.js';
 import { inTenant } from './voice-kit.js';
@@ -28,6 +29,14 @@ export async function givePlan(world: Asking, plan: JsonObject, from: string, { 
   await world.twoPeople(PLATFORM, 'demo-owner', 'demo-owner-2', `/platform/tenants/${tenant}/plan`, { plan: plan['id'] as string, version, from, ...more });
 }
 export const monthOf = (time: number): string => new Date(time).toISOString().slice(0, 7);
+/** Time goes by as it does where servers run: their rounds have kept it up to an hour ago. */
+export async function passes(world: Lines, ms: number): Promise<void> {
+  await world.later(ms);
+  const { documents } = world.server.modules.store.storage;
+  const home = reservedScope(platformScope());
+  const found = await documents.get<JsonObject>(home, 'control.metering', 'time');
+  if (found) await documents.put(home, 'control.metering', 'time', { ...found.value, time: new Date(world.now() - 3_600_000).toISOString() }, { ifVersion: found.version });
+}
 /** From a time to an hour of a day of the next month. */
 export function toNextMonth(now: number, day = 1, hour = 2): number {
   const at = new Date(now);
@@ -52,7 +61,7 @@ export const noTrouble = (world: AdminWorld): void => assert.deepEqual(world.log
 /** A server whose clock stands early in the month after this one, so that no test runs into the end of a month. */
 export async function early(t: TestContext, options: LinesOptions = {}): Promise<Lines> {
   const world = await lines(t, options);
-  await world.later(toNextMonth(world.now(), 10));
+  await passes(world, toNextMonth(world.now(), 10));
   await world.server.caretaker.round();
   return world;
 }

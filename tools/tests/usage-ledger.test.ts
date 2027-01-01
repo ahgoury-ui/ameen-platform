@@ -11,7 +11,7 @@ import { linesOf, type Plan } from '@ameen/control-plane';
 import type { Figures } from '@ameen/trust';
 import { watched } from './admin-helpers.js';
 import { key } from './server-helpers.js';
-import { CALL_SECRETS, PLAN, SHOP, checked, givePlan, monthOf, noTrouble, onPlatform, telephone, toNextMonth } from './usage-kit.js';
+import { CALL_SECRETS, PLAN, SHOP, checked, givePlan, monthOf, noTrouble, onPlatform, telephone, toNextMonth, passes } from './usage-kit.js';
 import { turnOn, voiceTalker } from './voice-kit.js';
 import { SECRETS, lines } from './whatsapp-kit.js';
 
@@ -26,7 +26,7 @@ test('what customers did on every channel, with a stop in between, is what is sh
     if (call === 'events.append' && String(stream).startsWith('runtime.turn.') && (left -= 1) < 0) throw new Error('the store is away');
   }) });
   // Not in the last hours of a month, whenever this runs.
-  await world.later(toNextMonth(world.now(), 10));
+  await passes(world, toNextMonth(world.now(), 10));
   await world.server.caretaker.round();
   const month = monthOf(world.now());
   await givePlan(world, PLAN, month, { account: 'cust-0042' });
@@ -78,7 +78,7 @@ test('what customers did on every channel, with a stop in between, is what is sh
   const called = world.now() - before;
   [seen.turns, seen.call, seen.conversations] = [seen.turns + 1, seen.call + 1, seen.conversations + 1];
 
-  await world.later(toNextMonth(world.now()));
+  await passes(world, toNextMonth(world.now()));
   await world.server.caretaker.round();
   const { items } = await world.ok(SHOP, 'demo-business', '/plan/periods');
   const closed = items.find(({ period }: { period: string }) => period === month);

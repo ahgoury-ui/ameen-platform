@@ -39,8 +39,8 @@ export interface Meter {
   last(scope: TenantScope): Promise<CountState>;
   /** Counts what came since, at most so many pages of a thousand records. */
   refresh(scope: TenantScope, pages?: number): Promise<Counted>;
-  /** Closes every month that is over. `final`: also the one that runs, because nothing will be counted after it; rejects when it could not. */
-  close(scope: TenantScope, options?: { readonly final?: boolean }): Promise<void>;
+  /** Closes every month that is over by a time that is believed: that of `MeteringTime` and no clock. `final`: also the one that runs, because nothing will be counted after it; rejects when it could not. */
+  close(scope: TenantScope, options: { readonly overBy: number; readonly final?: boolean }): Promise<void>;
   /** Closed periods, newest first. */
   closed(scope: TenantScope, limit?: number): Promise<readonly ClosedPeriod[]>;
 }
@@ -192,11 +192,10 @@ class Counting implements Meter {
     return (await this.#kept(scope)).state;
   }
 
-  async close(scope: TenantScope, { final = false }: { readonly final?: boolean } = {}): Promise<void> {
-    const { clock } = this.#deps;
+  async close(scope: TenantScope, { overBy, final = false }: { readonly overBy: number; readonly final?: boolean }): Promise<void> {
     const over = (state: CountState): string | undefined => {
       const open = openPeriod(state);
-      return open !== undefined && (clock.now() >= endOf(open) + CLOSE_AFTER_MS || (final && open <= periodOf(clock.now()))) ? open : undefined;
+      return open !== undefined && (overBy >= endOf(open) + CLOSE_AFTER_MS || (final && open <= periodOf(overBy))) ? open : undefined;
     };
     const pages = final ? 2000 : 20;
     let { state, complete } = await this.refresh(scope, pages);

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { tenantScope, type JsonObject } from '@ameen/kernel';
 import { PLATFORM, watched } from './admin-helpers.js';
 import { QUIET } from './admin-tenant.js';
-import { PLAN, SHOP, addPlan, early, givePlan, monthOf, onPlatform, planWith, toNextMonth, tokenOf } from './usage-kit.js';
+import { PLAN, SHOP, addPlan, early, givePlan, monthOf, onPlatform, planWith, toNextMonth, tokenOf, passes } from './usage-kit.js';
 import { inTenant, turnOn } from './voice-kit.js';
 
 const [OWNER, OTHER] = ['demo-owner', 'demo-owner-2'];
@@ -46,7 +46,7 @@ test('a version of a plan is for good, a tenant keeps the one it was given, and 
   await world.twoPeople(PLATFORM, OWNER, OTHER, about, { plan: 'harbour', version: 2, from: next });
   const later = await ok(SHOP, 'demo-business', '/plan');
   assert.deepEqual([later.plan.fee, later.later.map(({ from, plan }: any) => [from, plan.fee])], ['100', [[next, '900']]], 'a change has a date');
-  await world.later(toNextMonth(world.now()));
+  await passes(world, toNextMonth(world.now()));
   assert.equal((await ok(SHOP, 'demo-business', '/plan')).plan.fee, '900');
   await world.server.caretaker.round();
   assert.equal((await give({ from: month })).status, 409, 'a month that is closed keeps its plan');
@@ -71,7 +71,7 @@ test('each tenant sees its own and nobody else\'s, and what models cost is for t
     assert.equal((await ask(HOTEL, 'demo-business', `${path}?tenantId=${SHOP}`)).status, 400, 'there is no field for another tenant');
     assert.equal((await ask(HOTEL, 'demo-desk', path)).status, 403);
   }
-  await world.later(toNextMonth(world.now()));
+  await passes(world, toNextMonth(world.now()));
   await world.server.caretaker.round();
   const { items: [closed] } = await ok(SHOP, 'demo-business', '/plan/periods');
   assert.deepEqual([closed.period, closed.figures.turns, closed.plan.id, closed.invoice.state], [month, 1, 'harbour', 'ready']);
@@ -88,7 +88,7 @@ test('what became of an invoice is said by a person of the operator, with a reas
   const world = await early(t);
   const { ok, ask } = world;
   await givePlan(world, PLAN, monthOf(world.now()), { account: 'cust-0042' });
-  await world.later(toNextMonth(world.now()));
+  await passes(world, toNextMonth(world.now()));
   await world.server.caretaker.round();
   const { items: [listed] } = await ok(PLATFORM, 'demo-operator', '/platform/invoices');
   const at = `/platform/invoices/${listed.invoice.id}`;
@@ -157,7 +157,8 @@ test('an erasure closes the last month and keeps its invoice at the platform; tr
   // It goes when the time that the operator set is over, although the tenant is long gone.
   const invoices = async (): Promise<number> => (await ok(PLATFORM, 'demo-operator', '/platform/invoices')).items.length;
   assert.equal(await invoices(), 1);
-  await world.later(396 * DAY);
+  broken = false;
+  await passes(world, 396 * DAY);
   await world.server.caretaker.round();
   assert.deepEqual([await invoices(), (await onPlatform(world, 'billing.invoice.removed')).map(({ tenantId }) => tenantId)], [0, [SHOP]]);
 });

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { tenantScope, type JsonObject } from '@ameen/kernel';
 import { QUEUES } from './admin-helpers.js';
 import { key } from './server-helpers.js';
-import { SHOP, checked, early, givePlan, monthOf, planWith, toNextMonth, tokenOf } from './usage-kit.js';
+import { SHOP, checked, early, givePlan, monthOf, planWith, toNextMonth, tokenOf, passes } from './usage-kit.js';
 import { soundOf, turnOn, voiceTalker } from './voice-kit.js';
 import { said, type Lines } from './whatsapp-kit.js';
 
@@ -42,7 +42,7 @@ test('a new request is turned away in words on every channel, a question that wa
   assert.equal((await world.outcomes(SHOP, 'orders.cancel_order')).at(-1), 'executed', 'the order is cancelled, although nothing new is begun');
   assert.equal((await world.ledger(SHOP, 'metering.limit.reached')).length, 1);
 
-  await world.later(toNextMonth(world.now()));
+  await passes(world, toNextMonth(world.now()));
   const [next, fresh] = [tokenOf(world), await world.session(SHOP, tokenOf(world))];
   assert.match((await world.say(SHOP, fresh, 'where is my order DS-20417', { token: next })).json.text, USED_UP, 'a plan with nothing in it');
   await givePlan(world, planWith('sandbar', { fee: '0', measures: { turns: { included: 1, above: 'stop' } } }), monthOf(world.now()));

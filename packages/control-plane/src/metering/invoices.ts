@@ -76,6 +76,8 @@ export type InvoiceDeps = Pick<ControlPlaneDeps, 'storage' | 'trust' | 'clock' |
   readonly onTrouble: (what: string, error: unknown) => void;
   readonly inside: Tenants['inside'];
   readonly closed: Meter['closed'];
+  /** The time by which a month is over, and with it the time of an old invoice. */
+  readonly overBy: () => Promise<number>;
 };
 const missing = (): PlatformError => new PlatformError(ErrorCodes.NOT_FOUND, 'control plane: there is no such invoice');
 
@@ -165,16 +167,16 @@ class Book implements Invoices {
   }
 
   /** The first month whose invoices are still kept. Without a rule of the operator that is every one. */
-  #keptFrom(): string {
-    const { invoicesKeptMonths: months, clock } = this.#deps;
+  async #keptFrom(): Promise<string> {
+    const { invoicesKeptMonths: months, overBy } = this.#deps;
     if (months === undefined) return '';
-    const now = new Date(clock.now());
+    const now = new Date(await overBy());
     return periodOf(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1));
   }
 
   /** Removes what the operator does not keep any longer, whatever became of it. One that is still on its way, or whose entry is not on the ledger, stays until it is. */
   async #tidy(): Promise<void> {
-    const from = this.#keptFrom();
+    const from = await this.#keptFrom();
     let cursor: string | undefined;
     for (let more = from !== ''; more; more = cursor !== undefined) {
       const page = await this.#documents.query<JsonObject>(this.#home, INVOICES, { orderBy: { field: 'period', direction: 'asc' }, limit: 100, ...(cursor === undefined ? {} : { cursor }) });
@@ -192,9 +194,10 @@ class Book implements Invoices {
 
   async make(tenant: Tenant): Promise<void> {
     const closed = await this.#deps.inside(tenant, (scope) => this.#deps.closed(scope));
+    const from = await this.#keptFrom();
     for (const { period, sequence, hash, figures, set } of closed) {
       // One whose time is over was removed, and is not made again.
-      if (!set?.plan || period < this.#keptFrom()) continue;
+      if (!set?.plan || period < from) continue;
       const id = `inv-${shortDigest(this.#deps, [tenant.id, tenant.createdAt, period]).toLowerCase()}`;
       if (await this.#find(id)) continue;
       const plan = set.plan as unknown as Plan & { readonly version: number };

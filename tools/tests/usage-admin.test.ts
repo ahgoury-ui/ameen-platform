@@ -104,6 +104,23 @@ test('what became of an invoice is said by a person of the operator, with a reas
   assert.doesNotMatch(kept, /DS-|cust-1\b|sess/);
 });
 
+test('whoever runs the platform sees the time by which months are closed, and may say which day it is; a day that the server does not have is refused', async (t) => {
+  const world = await early(t);
+  const { ok, ask } = world;
+  const day = (by: number): string => new Date(world.now() + by).toISOString().slice(0, 10);
+  const say = (who: string, today: string) => ask(PLATFORM, who, '/platform/usage/time', { body: { today, reason: 'nobody was there' } });
+  const before = (await ok(PLATFORM, 'demo-operator', '/platform/usage')).time;
+  await world.later(40 * DAY);
+  await world.server.caretaker.round();
+  const { time } = await ok(PLATFORM, 'demo-operator', '/platform/usage');
+  assert.deepEqual(time, { kept: before.kept, doubted: new Date(Date.parse(time.doubted)).toISOString() });
+  assert.deepEqual([(await say('demo-operator', day(0))).status, (await say(OWNER, day(30 * DAY))).status], [403, 409]);
+  await ok(PLATFORM, OWNER, '/platform/usage/time', { body: { today: day(0), reason: 'nobody was there' } });
+  assert.equal((await ok(PLATFORM, 'demo-operator', '/platform/usage')).time.doubted, null);
+  const [{ to, reason } = {}] = await onPlatform(world, 'metering.time.confirmed');
+  assert.deepEqual([String(to).slice(0, 10), reason], [day(0), 'nobody was there']);
+});
+
 test('a plan without a channel keeps it from being switched on, and does not cut off one that is on', async (t) => {
   const world = await early(t, { off: true });
   const { ok, ask } = world;

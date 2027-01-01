@@ -49,6 +49,11 @@ export const billingScreens: readonly Screen[] = [
         columns: [col('l.tenant', 'name'), col('l.month', 'lastClosed.period'), col('l.calls', 'lastClosed.models.calls', 'count'), col('l.tokensIn', 'lastClosed.models.inputTokens', 'count'), col('l.tokensOut', 'lastClosed.models.outputTokens', 'count'), col('l.cost', 'lastClosed.models.costs', 'list')],
       },
       {
+        kind: 'facts', id: 'time', title: 's.closingTime', hint: 'h.closingTime', read: get('/platform/usage'),
+        facts: [col('l.timeKept', 'time.kept', 'time'), col('l.timeDoubted', 'time.doubted', 'time')],
+        actions: [{ id: 'today', method: 'POST', path: '/platform/usage/time', title: 'a.sayToday', hint: 'h.sayToday', fields: [{ name: 'today', label: 'l.today', kind: 'text', hint: 'h.today' }, REASON] }],
+      },
+      {
         kind: 'list', id: 'plans', title: 's.plans', hint: 'h.plans', read: get('/platform/plans'),
         columns: [col('l.id', 'id', 'code'), col('l.version', 'version'), col('l.plan', 'title', 'title'), col('l.edition', 'edition', 'state'), col('l.fee', 'fee'), col('l.currency', 'currency'), col('l.features', 'features', 'list'), col('l.content', 'measures', 'code')],
         actions: [{ id: 'add', method: 'POST', path: '/platform/plans', title: 'a.addPlan', hint: 'h.addPlan', fields: [{ name: 'plan', label: 'l.plan', kind: 'json', start: PLAN }, REASON] }],

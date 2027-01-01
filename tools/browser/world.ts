@@ -182,4 +182,6 @@ export async function agreeAndApply(world: BrowserWorld, language: Language, { m
   await maker.click({ role: 'button', name: texts['a.apply'], within: 'dialog[open]' });
   await maker.sees(texts['u.done'], 'dialog[open]');
   await maker.click({ role: 'button', name: texts['u.close'], within: 'dialog[open]' });
+  // The list is read again now and changes its height, and the menu beside it moves: a click meant for one section would land on the next.
+  await settled(maker, language);
 }

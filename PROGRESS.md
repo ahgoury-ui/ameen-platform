@@ -42,7 +42,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP17 | Rules, workflows, human handoff | Opus | Fable | done 2026-12-31: part A (rules editor, effect of a change), part B (workflows), part C (handoff) | |
 | WP18 | WhatsApp and voice | Opus | Fable | done: part A (WhatsApp), part B (voice in the browser, the telephone) | 2027-01-01 |
 | WP19 | Product surface | Opus | Fable | done: part A (usage, plans, limits, billing port), part B (sign-up), part C (editions, guides for authors) | 2027-01-01 |
-| WP20 | Fourth industry: clinic pack | Opus | Fable | not started; on hold by the owner since 2027-01-01 | |
+| WP20 | Fourth industry: clinic pack | Grok (the owner's choice, instead of Opus) | Fable | in progress since 2027-01-01, in a copy of its own | |
 
 ## Phase D — Frontier (built when a customer asks)
 
@@ -98,7 +98,7 @@ Done: container runtime installed (Podman, 2026-12-24); GitHub repository create
 - **Corrected:** the test that digits are never worth a fresh proof held nothing (it stayed green without the line it is about); it does now.
 - **Decisions:** 0130.
 - **Review:** Fable, one round on `c715a93`: "fit to merge", two small ones (a key the line would refuse could be set; an empty part of a script). Both corrected with a test and a proof by removal; the reviewer has not seen those twenty lines again.
-- **Checks:** GitHub nine of nine jobs on `c196f7a` (5,577 passed, 0 failed, 1 skipped, PostgreSQL included); its first run on `c715a93` was red because the threat model did not find tests that a helper started, which are now started in their own files. On the laptop the full verify is still to come: drive C: had no room for it.
+- **Checks:** GitHub nine of nine jobs on `c196f7a` (5,577 passed, 0 failed, 1 skipped, PostgreSQL included); its first run on `c715a93` was red because the threat model did not find tests that a helper started, which are now started in their own files. On the laptop (2027-01-01, on `fea3f63`) the tests (5,175 passed, 0 failed), the threat model and the store mutations passed, and the browser stage failed in one test, in both languages: after a dialog is closed the list behind it is read again and the menu moves, and the test pressed the menu meanwhile. With `BROWSER_SLOWER=6` it failed four times of four before the fix in `tools/browser/world.ts` and passed four times of four after it. With the fix the browser stage (79 of 79) and the stages after it were run one by one and passed; chart and clouds say SKIP here. The tests were not run again on the laptop, because nothing else changed.
 - **Known limits:** a spoken yes never counts there, the key 1 does; one lost request ends a call; the provider's pages do not say for certain that the first request of a call is signed: if it is not, it is refused and no call comes about.
 - **Not tried:** a real line (owner action 18).
 

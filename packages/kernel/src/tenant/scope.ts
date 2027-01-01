@@ -12,6 +12,10 @@ export function isTenantId(value: unknown): value is TenantId {
   return typeof value === 'string' && TENANT_ID_PATTERN.test(value);
 }
 
+/** What the ids of trials are made of, and no other's: so a place that knows only the id can refuse what no trial may. */
+const TRIAL_ID_PATTERN = /^trial-[a-z2-7]{16}$/;
+export const isTrialId = (value: unknown): boolean => typeof value === 'string' && TRIAL_ID_PATTERN.test(value);
+
 export function parseTenantId(value: string): TenantId {
   if (!isTenantId(value)) {
     throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'tenant id must be 1 to 63 lowercase letters, digits or hyphens');

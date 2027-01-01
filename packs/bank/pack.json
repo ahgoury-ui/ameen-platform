@@ -8,6 +8,7 @@
   "defaultLocale": "en",
   "autonomy": { "ceiling": "L3" },
   "demoTenants": ["demo-bank"],
+  "firstQuestions": [{ "en": "Where is the nearest branch?", "ar": "أين أقرب فرع؟" }],
   "disclosures": [
     {
       "version": "1.en",

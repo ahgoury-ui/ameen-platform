@@ -8,6 +8,7 @@
   "defaultLocale": "en",
   "autonomy": { "ceiling": "L3" },
   "demoTenants": ["demo-hotel"],
+  "firstQuestions": [{ "en": "What time is breakfast?", "ar": "متى وقت الإفطار؟" }],
   "disclosures": [
     {
       "version": "1.en",

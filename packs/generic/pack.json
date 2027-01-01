@@ -8,6 +8,7 @@
   "defaultLocale": "en",
   "autonomy": { "ceiling": "L3" },
   "demoTenants": ["demo-shop"],
+  "firstQuestions": [{ "en": "What are your opening hours?", "ar": "ما هي ساعات العمل؟" }],
   "disclosures": [
     {
       "version": "1.en",

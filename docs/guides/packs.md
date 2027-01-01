@@ -6,7 +6,7 @@ A pack is what an industry adds to the engine: agents, actions, routing, rules, 
 
 | File | Holds |
 |---|---|
-| `pack.json` | Format (3; packs of format 2 are still read), id, version, names, locales, autonomy ceiling, disclosures, retention in days, rulebook, declared components, data classes, fields that must be masked, the currency of its amounts, evaluation sets |
+| `pack.json` | Format (3; packs of format 2 are still read), id, version, names, locales, autonomy ceiling, disclosures, retention in days, rulebook, declared components, data classes, fields that must be masked, the currency of its amounts, evaluation sets, and up to four `firstQuestions` that somebody who tries the pack is shown: each has to be answered from the demonstration data without a model, in every language it is given in |
 | `agents/<id>.json` | One agent: ceiling, routing patterns, sub-agents and the actions each offers |
 | `actions/<name>.json` | Actions: the kernel's `ActionDef` without its version, and the parts below |
 | `fixtures/<name>.json` | Demonstration answers by action; `cases` give another answer for given arguments |

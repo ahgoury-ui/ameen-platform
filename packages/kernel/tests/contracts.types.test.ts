@@ -140,7 +140,8 @@ export type ContractShapes = [
   Expect<Equal<Principal['responsible'], { readonly kind: Principal['kind']; readonly id: string } | undefined>>,
   Expect<Equal<AutonomyLevel, 'L0' | 'L1' | 'L2' | 'L3' | 'L4'>>,
   Expect<Equal<Tenant['mode'], 'demo' | 'live'>>,
-  Expect<Equal<RequiredKeys<Tenant>, keyof Tenant>>,
+  // Whether a tenant is a trial is all that one may leave out.
+  Expect<Equal<RequiredKeys<Tenant>, Exclude<keyof Tenant, 'trial'>>>,
   Expect<Equal<Tenant['id'], TenantId>>,
   // No credential can be part of a receipt, at any depth; a turn request can carry one.
   Expect<Equal<Carries<Receipt, SecretValue>, false>>,

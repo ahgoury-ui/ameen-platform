@@ -132,6 +132,14 @@
       "agent": "reservations",
       "subAgent": "stay-info-agent",
       "action": "reservations.checkin_checkout_times"
+    },
+    {
+      "id": "breakfast-arabic",
+      "reason": "When breakfast is, asked in Arabic.",
+      "all": ["(متى|وقت|موعد|ساعات).{0,15}(الإفطار|الافطار|الفطور)"],
+      "agent": "dining",
+      "subAgent": "menu-agent",
+      "action": "dining.get_restaurant_hours"
     }
   ]
 }

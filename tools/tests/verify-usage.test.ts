@@ -78,3 +78,22 @@ test('after retention a statement is still signed, and the check says that it di
   assert.match(said, /2027-01 {2}stated, not counted again .*3 turns/);
   assert.match(said, /2027-03 {2}counted again and the same .*1 turns/);
 });
+
+test('an export that begins on the last day of a month is not called wrong for what retention took', async (t) => {
+  const at = await january();
+  at.time.now = Date.parse('2027-01-31T22:00:00.000Z');
+  const startedAt = new Date(at.time.now).toISOString();
+  await at.turn('left');
+  at.time.now += 2 * HOUR - 60_000;
+  await at.turn('last');
+  at.time.now = FEBRUARY;
+  await at.server().usage.tend();
+  await at.entry('runtime.turn.failed', { requestId: 'left', startedAt });
+  at.time.now = Date.parse('2027-03-01T02:00:00.000Z');
+  await at.server().usage.tend();
+  await at.purge(Date.parse('2027-01-31T23:00:00.000Z'));
+  const { code, said } = runner(t)(await at.exported(), at.keys);
+  assert.equal(code, 0, said);
+  assert.match(said, /2027-01 {2}stated, not counted again .*5 turns/);
+  assert.match(said, /2027-02 {2}stated, not counted again .*-1 turns/);
+});

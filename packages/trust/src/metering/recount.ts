@@ -4,7 +4,7 @@
  * that is `ExportVerifier`'s, and both have to agree.
  */
 import type { LedgerRecord } from '../format.js';
-import { NO_COUNT, count, figuresIn, isCountOf, openPeriod, type Closing, type CountState, type Stated } from './count.js';
+import { NO_COUNT, count, figuresIn, isCountOf, isUnsure, openPeriod, type Closing, type CountState, type Stated } from './count.js';
 import type { Figures } from './figures.js';
 import { periodOf } from './figures.js';
 import { Marks } from './marks.js';
@@ -49,7 +49,8 @@ export class Recounter {
       this.#periods.push(closing);
     } else if (closing.period === openPeriod(before)) {
       const stood = this.#stood.findLast(({ sequence }) => sequence <= closing.through);
-      const honest = stood !== undefined && isCountOf(closing, stood);
+      // Where the cut leaves a month in doubt, one that did not hold is no sign of anything.
+      const honest = (stood !== undefined && isCountOf(closing, stood)) || isUnsure(before, closing.period);
       this.#doubted.push({ closing, counted: figuresIn(before, closing.period), honest });
     }
   }

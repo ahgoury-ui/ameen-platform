@@ -268,3 +268,104 @@ test('turns are remembered as counted for two days and not for ever', () => {
   assert.ok(marks.all.size < 5000 && marks.all.has('t4999') && !marks.all.has('t0'));
   assert.equal(marks.reaches(at(JANUARY - 10 * HOUR)), true, 'the ledger was read from its first record');
 });
+
+/** From December to March, with everything that begins before the end of a month and is settled after it. */
+function winter(): Records {
+  const records = new Records();
+  const on = (time: string): void => void (records.now = Date.parse(time));
+  const calls = { calls: 1, inputTokens: 1, outputTokens: 1, costs: { XTS: '0.1' }, unpriced: 0 };
+  on('2026-12-20T10:00:00.000Z');
+  records.turn('d1', { opens: true });
+  on('2027-01-01T01:00:00.000Z');
+  records.entry('metering.models.counted', { period: '2026-12', after: 0, through: 7, ...calls });
+  records.entry('metering.plan.set', { from: '2027-01', plan: { id: 'harbour' }, over: 0 });
+  records.close('2026-12');
+  on('2027-01-31T22:00:00.000Z');
+  for (const id of ['long', 'left', 'j1']) records.turn(id, { opens: true });
+  on('2027-01-31T23:50:00.000Z');
+  records.left('slow');
+  records.entry('call.time.used', { call: 'c', from: 0, ms: 60_000 });
+  records.turn('j2');
+  on('2027-02-01T00:05:00.000Z');
+  records.turn('slow', { opens: true });
+  records.entry('call.time.used', { call: 'c', from: 0, ms: 60_000 });
+  records.turn('f1');
+  on('2027-02-01T01:00:00.000Z');
+  // Of the calls to models there were none in January.
+  records.close('2027-01');
+  const began = (id: string): LedgerRecord => records.entry('runtime.turn.failed', { requestId: id, startedAt: '2027-01-31T21:59:00.000Z' });
+  on('2027-02-01T01:30:00.000Z');
+  began('left');
+  on('2027-02-10T10:00:00.000Z');
+  records.turn('f2', { opens: true });
+  on('2027-03-01T01:00:00.000Z');
+  records.entry('metering.models.counted', { period: '2027-02', after: 7, through: 9, ...calls });
+  const { state } = records.counted();
+  const early = periodStatement(state, '2027-02');
+  // It slipped in before the first statement was written.
+  on('2027-02-28T23:59:59.000Z');
+  records.turn('f3');
+  on('2027-03-01T01:00:01.000Z');
+  records.entry('metering.period.closed', early);
+  records.close('2027-02');
+  on('2027-03-20T10:00:00.000Z');
+  began('long');
+  records.turn('m1');
+  on('2027-04-01T01:00:00.000Z');
+  records.close('2027-03');
+  return records;
+}
+
+test('wherever retention cuts a ledger, no statement that was right is called wrong, and each month stands with the figures it was closed with', () => {
+  const { all } = winter();
+  const whole = new Recounter();
+  for (const record of all) whole.add(record);
+  const right = whole.finish();
+  assert.deepEqual([right.ok, right.periods.map(({ period, as }) => [period, as])], [true, ['2026-12', '2027-01', '2027-02', '2027-03'].map((period) => [period, 'closed'])]);
+  for (let cut = 1; cut < all.length; cut += 1) {
+    const recounter = new Recounter();
+    for (const record of all.slice(cut)) recounter.add(record);
+    const { ok, periods, wrong } = recounter.finish();
+    const told = `without the first ${cut}, which ends with ${JSON.stringify(all[cut - 1]?.body).slice(0, 90)}`;
+    assert.deepEqual([ok, wrong], [true, []], told);
+    // Cut between what slipped in and the first of two statements, nothing is left that says which of them held: the first is told, as signed and not counted again.
+    if ((all[cut - 1]?.body['data'] as JsonObject)['requestId'] === 'f3') continue;
+    const left = right.periods.filter(({ sequence }) => sequence > cut);
+    assert.deepEqual(periods.map(({ period, sequence, figures }) => ({ period, sequence, figures })), left.map(({ period, sequence, figures }) => ({ period, sequence, figures })), told);
+  }
+});
+
+test('a month of which every record is there is still counted again after a cut, and what is wrong in it is called wrong', () => {
+  const records = new Records();
+  records.turn('j1');
+  records.turn('j2');
+  records.now = Date.parse('2027-02-01T01:00:00.000Z');
+  records.close('2027-01');
+  records.now = Date.parse('2027-02-10T10:00:00.000Z');
+  records.turn('f1');
+  records.now = Date.parse('2027-03-01T01:00:00.000Z');
+  records.close('2027-02', { figures: { ...NO_FIGURES, turns: 9, messages: { web: 9 } } as unknown as JsonObject });
+  records.close('2027-02');
+  const recounter = new Recounter();
+  for (const record of records.all.slice(1)) recounter.add(record);
+  const { ok, periods, wrong } = recounter.finish();
+  assert.deepEqual([ok, periods.map(({ period, as }) => [period, as]), wrong.map(({ stated, counted }) => [stated.turns, counted.turns])], [false, [['2027-01', 'stated'], ['2027-02', 'closed']], [[9, 1]]]);
+});
+
+test('a turn whose end comes in the next month, and whose being taken up went with the cut, makes no statement wrong', () => {
+  const records = new Records();
+  records.turn('j1');
+  records.now = Date.parse('2027-01-31T23:50:00.000Z');
+  records.left('slow');
+  records.turn('j2');
+  records.now = Date.parse('2027-02-01T00:05:00.000Z');
+  records.turn('slow');
+  records.now = Date.parse('2027-02-01T01:00:00.000Z');
+  records.close('2027-01');
+  records.now = Date.parse('2027-03-01T01:00:00.000Z');
+  records.close('2027-02');
+  const recounter = new Recounter();
+  for (const record of records.all.slice(2)) recounter.add(record);
+  const { ok, periods } = recounter.finish();
+  assert.deepEqual([ok, periods.map(({ period, as, figures }) => [period, as, figures.turns])], [true, [['2027-01', 'stated', 2], ['2027-02', 'stated', 0]]]);
+});

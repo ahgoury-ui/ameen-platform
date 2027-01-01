@@ -27,6 +27,8 @@ const TO_A_PERSON = 'with_person';
 const MOST_FREE = 300;
 /** For so long after its last entry a call is remembered: another server at the same step may still write one. */
 const CALL_KEPT_MS = 15 * 60_000;
+/** After the first record of a ledger that was cut: for so long something may be written that only a record before it explains. */
+const EXPLAINED_MS = 24 * 3_600_000;
 
 /** A plan as a tenant was given it: the content is the business of whoever makes it into lines. */
 export interface PlanSet {
@@ -40,6 +42,16 @@ export interface PlanSet {
   readonly change?: string;
 }
 
+/** What a count knows of a ledger whose first records are gone. */
+export interface Cut {
+  /** The time of the first record there is. */
+  readonly at: string;
+  /** Up to this period the count may differ because of what is gone: then a statement is taken as it is signed. */
+  readonly unsure: string;
+  /** The last record that changed a figure or the plan: a statement that was made before it was not the one that held. */
+  readonly moved: number;
+}
+
 export interface CountState {
   /** The last record that is counted. */
   readonly after: number;
@@ -47,6 +59,7 @@ export interface CountState {
   readonly open?: string;
   /** The ledger did not begin with its first record: the month in which it begins, of which a part may be missing. */
   readonly part?: string;
+  readonly cut?: Cut;
   readonly months: Readonly<Record<string, Figures>>;
   /** The last record of the use of models that is in the figures. */
   readonly modelsThrough: number;
@@ -128,13 +141,20 @@ function endOfTurn(state: CountState, record: LedgerRecord): CountState {
   return put(state, period, { channel, messages: 1, turns: turn ? 1 : 0, conversations: turn && opens ? 1 : 0, late });
 }
 
+/** A turn from before the cut: whether it was counted, and so is taken off in the period that is open, nobody can say who has only what is left. */
+function unexplained(state: CountState, record: LedgerRecord): CountState {
+  const { cut, open } = state;
+  const began = turnInQuestion(record)?.since;
+  return cut && open !== undefined && open > cut.unsure && began !== undefined && Date.parse(began) < Date.parse(cut.at) ? { ...state, cut: { ...cut, unsure: open } } : state;
+}
+
 /** The customer had to wait for us, or got nothing: the turn is free, and what was counted for it is taken off where it still can be. */
 function takeOff(state: CountState, record: LedgerRecord, marks: ReadonlyMap<string, Mark>): CountState {
   const { requestId } = dataOf(record);
   if (typeof requestId !== 'string' || state.free.includes(requestId)) return state;
   const freed = { ...state, free: [...state.free, requestId].slice(-MOST_FREE) };
   const mark = marks.get(requestId);
-  if (!mark) return freed;
+  if (!mark) return unexplained(freed, record);
   const { period, late } = placeOf(state, mark.at);
   return put(freed, period, { channel: mark.channel, messages: -1, turns: mark.turn ? -1 : 0, conversations: mark.turn && mark.opens ? -1 : 0, late, takenOff: 1 });
 }
@@ -174,7 +194,7 @@ function callTime(state: CountState, record: LedgerRecord): CountState {
 function models(state: CountState, record: LedgerRecord): CountState {
   const { period, ...rest } = dataOf(record);
   const counted = rest as unknown as ModelsCounted;
-  const goesOn = counted.after === state.modelsThrough || (state.part !== undefined && state.modelsThrough === 0);
+  const goesOn = counted.after === state.modelsThrough || (state.cut !== undefined && state.modelsThrough === 0);
   if (!isPeriod(period) || !goesOn || !(wholeOf(counted.through) > counted.after)) return state;
   const place = state.open !== undefined && period < state.open ? { period: state.open, late: 1 } : { period, late: 0 };
   return { ...put(state, place.period, { models: counted, late: place.late }), modelsThrough: counted.through };
@@ -203,9 +223,14 @@ function plan(state: CountState, record: LedgerRecord): CountState {
 
 /** What a statement says of a period: what was used, and under which plans. */
 export type Stated = Pick<Closing, 'figures' | 'plans' | 'planAt'>;
-export const isCountOf = (one: Stated, other: Stated): boolean => one.planAt === other.planAt && canonicalJson(one.figures) === canonicalJson(other.figures) && canonicalJson(one.plans) === canonicalJson(other.plans);
+type Planned = Pick<Closing, 'plans' | 'planAt'>;
+const samePlans = (one: Planned, other: Planned): boolean => one.planAt === other.planAt && canonicalJson(one.plans) === canonicalJson(other.plans);
+export const isCountOf = (one: Stated, other: Stated): boolean => canonicalJson(one.figures) === canonicalJson(other.figures) && samePlans(one, other);
 /** The statement that closes a period, as a count has it. */
 export const periodStatement = (state: CountState, period: string): JsonObject => ({ period, through: state.after, figures: figuresIn(state, period), plans: state.plans, planAt: state.planAt }) as unknown as JsonObject;
+
+/** Whether a period is one that a cut leaves in doubt. */
+export const isUnsure = ({ cut, part }: CountState, period: string): boolean => cut !== undefined && (period <= cut.unsure || (part !== undefined && period <= part));
 
 function closing(state: CountState, record: LedgerRecord): { readonly state: CountState; readonly closing?: Closing } {
   const { period, figures, plans, planAt, through } = dataOf(record);
@@ -214,11 +239,13 @@ function closing(state: CountState, record: LedgerRecord): { readonly state: Cou
   const unseen = state.part !== undefined && period <= state.part;
   if ((state.open !== undefined || !unseen) && period !== state.open) return { state, closing: { ...stated, as: 'passed_over' } };
   const same = isCountOf(stated, { figures: figuresIn(state, period), plans: state.plans, planAt: state.planAt });
-  if (!unseen && !same) return { state, closing: { ...stated, as: 'passed_over' } };
+  // What the cut took may be why it differs. The statement that held is the one after which nothing was counted.
+  const signed = !same && isUnsure(state, period) && stated.through >= (state.cut?.moved ?? 0) && (unseen || samePlans(stated, state));
+  if (!same && !signed) return { state, closing: { ...stated, as: 'passed_over' } };
   const open = periodAfter(period);
   const { part, ...rest } = state;
   // The records that set the plan may be gone with the others: then the statement is all there is of it.
-  const now = unseen ? stated : state;
+  const now = unseen || signed ? stated : state;
   const kept = now.plans.findLastIndex(({ from }) => from <= open);
   const set = planFor(now, period);
   return {
@@ -231,7 +258,7 @@ function closing(state: CountState, record: LedgerRecord): { readonly state: Cou
       planAt: now.planAt,
       noted: state.noted.filter((note) => note.slice(0, 7) > period),
     },
-    closing: { ...stated, ...(set ? { set } : {}), as: unseen ? 'stated' : 'closed' },
+    closing: { ...stated, ...(set ? { set } : {}), as: unseen || signed ? 'stated' : 'closed' },
   };
 }
 
@@ -263,7 +290,9 @@ function added(state: CountState, record: LedgerRecord, marks: ReadonlyMap<strin
  */
 export function count(before: CountState, record: LedgerRecord, marks: ReadonlyMap<string, Mark>): { readonly state: CountState; readonly closing?: Closing } {
   let state = before;
-  if (state.after === 0) state = record.sequence === 1 ? { ...state, open: periodOf(record.recordedAt) } : { ...state, part: periodOf(record.recordedAt) };
+  if (state.after === 0) state = record.sequence === 1 ? { ...state, open: periodOf(record.recordedAt) } : { ...state, part: periodOf(record.recordedAt), cut: { at: record.recordedAt, unsure: periodOf(new Date(Date.parse(record.recordedAt) + EXPLAINED_MS).toISOString()), moved: 0 } };
   const next = added(state, record, marks);
-  return { ...next, state: { ...next.state, after: record.sequence } };
+  const { cut } = next.state;
+  const moved = cut && (next.state.months !== state.months || next.state.planAt !== state.planAt || cut.unsure !== state.cut?.unsure);
+  return { ...next, state: { ...next.state, ...(moved ? { cut: { ...cut, moved: record.sequence } } : {}), after: record.sequence } };
 }

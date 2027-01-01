@@ -46,7 +46,7 @@ export const watchScreens: readonly Screen[] = [
       { kind: 'facts', id: 'may', title: 's.mayPropose', hint: 'h.mayPropose', read: get('/models/evidence'), facts: [col('l.mayPropose', 'mayProposeChanges', 'flag')] },
       {
         kind: 'list', id: 'models', title: 's.modelLife', hint: 'h.concerning', read: get('/models/evidence'), items: 'models',
-        columns: [col('l.model', 'model', 'code'), col('l.provider', 'provider', 'code'), col('l.route', 'route', 'code'), col('l.status', 'stage', 'state'), col('l.since', 'since', 'time'), col('l.answers', 'answers', 'flag'), col('v.shadow', 'shadowAt', 'time'), col('v.canary', 'canaryAt', 'time'), col('v.promoted', 'promotedAt', 'time')],
+        columns: [col('l.model', 'model', 'code'), col('l.provider', 'provider', 'code'), col('l.route', 'route', 'code'), col('l.status', 'stage', 'stage'), col('l.since', 'since', 'time'), col('l.answers', 'answers', 'flag'), col('v.shadow', 'shadowAt', 'time'), col('v.canary', 'canaryAt', 'time'), col('v.promoted', 'promotedAt', 'time')],
       },
       { kind: 'list', id: 'verdicts', title: 's.verdicts', hint: 'h.verdicts', read: get('/models/evidence'), items: 'verdicts', columns: VERDICTS },
     ],

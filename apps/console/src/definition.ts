@@ -41,7 +41,7 @@ export interface Field {
 }
 
 /** How a value is shown. */
-export type Show = 'text' /** Written in English, whatever the language of the console. */ | 'english' | 'time' | 'code' | 'list' | 'state' /** What a workflow waits for. */ | 'waits' | 'flag' | 'title' | 'count' | 'day' /** A part of a whole, from 0 to 1, as a number with a bar. */ | 'share';
+export type Show = 'text' /** Written in English, whatever the language of the console. */ | 'english' | 'time' | 'code' | 'list' | 'state' /** How far a model has come: what has a word of its own there is said with that. */ | 'stage' /** What a workflow waits for. */ | 'waits' | 'flag' | 'title' | 'count' | 'day' /** A part of a whole, from 0 to 1, as a number with a bar. */ | 'share';
 export interface Column {
   readonly label: TextKey;
   /** Members on the way to the value, with a dot between them. */

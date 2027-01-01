@@ -40,7 +40,7 @@ async function add(page: Page, language: Language, { id, title, file, locale }: 
 }
 
 /** Opens what can be done with one document, and chooses. */
-async function choose(page: Page, language: Language, title: string, action: 'a.readText' | 'a.useSource' | 'a.compare'): Promise<void> {
+async function choose(page: Page, language: Language, title: string, action: 'a.readText' | 'a.useSource' | 'a.compareFigures'): Promise<void> {
   const texts = TEXTS[language];
   await page.evaluate((name) => { for (const row of document.querySelectorAll('main tbody tr')) if (row.textContent?.includes(name)) for (const one of row.querySelectorAll('details')) one.open = true; }, title);
   await page.click({ role: 'button', name: `${texts[action]}: ${title}`, within: 'main' });
@@ -92,7 +92,7 @@ for (const language of LANGUAGES) {
     const page = await world().staff('demo-shop', 'demo-business', language);
     await add(page, language, { id, title, file: 'fees.png', locale: 'en' });
     assert.equal(await page.evaluate((name) => [...document.querySelectorAll('main button')].some((one) => one.getAttribute('aria-label') === name), `${texts['a.useSource']}: ${title}`), false, 'not to be asked for yet');
-    await choose(page, language, title, 'a.compare');
+    await choose(page, language, title, 'a.compareFigures');
     await page.until('both figures are shown with their places', () => page.evaluate(() => document.querySelectorAll('dialog[open] canvas.close-up').length === 2));
     await assertSound(page, language, `compare-${language}`);
     const drawn = await page.evaluate(() => [...document.querySelectorAll<HTMLCanvasElement>('dialog[open] canvas')].map((one) => { const { data } = one.getContext('2d')!.getImageData(0, 0, one.width, one.height); return data.some((value, at) => at % 4 === 0 && value !== 255); }));

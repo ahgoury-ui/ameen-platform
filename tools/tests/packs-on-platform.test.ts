@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SecretValue, createManualClock, cryptoRegistry, tenantScope, withTenant, type ActionDef, type JsonObject, type JsonValue, type ModelToolDef, type SlotDef } from '@ameen/kernel';
+import { callWords } from '@ameen/channels';
 import { createModelGateway, loadGatewayConfig } from '@ameen/model-gateway';
 import { createPackLoader, type LoadedPack } from '@ameen/packs';
 import { checkRuleSet } from '@ameen/policy';
@@ -26,6 +27,17 @@ test('the three packs load and validate, each for its demo tenant', async () => 
     assert.ok(content.actions.length >= 18 && content.agents.length >= 4 && content.evals.length > 0 && content.workflows.length > 0, id);
     assert.deepEqual(content.manifest.locales, ['en', 'ar']);
     assert.ok(signature.algorithms.includes('ed25519'));
+  }
+});
+
+test('in every pack the words of the key for a person lead to a person by a rule, in both languages, and the bank marks what cannot wait', async () => {
+  for (const { id, content } of await loader.loadAll(PACKS)) {
+    const fits = (text: string) => content.routing.filter(({ all, none = [] }) => all.every((one) => new RegExp(one, 'iu').test(text)) && !none.some((one) => new RegExp(one, 'iu').test(text)));
+    const forPeople = new Set(content.actions.filter(({ handsOver }) => handsOver !== undefined).map((action) => action.id));
+    for (const locale of ['en', 'ar']) assert.ok(fits(callWords('askPerson', locale)).some(({ action }) => action !== undefined && forPeople.has(action)), `${id} ${locale}`);
+    if (id !== 'bank') continue;
+    for (const text of ['my card was stolen', 'I lost my card', 'freeze my card', 'there is an unauthorised payment', 'سرقت بطاقتي', 'ضاعت بطاقتي']) assert.ok(fits(text).some(({ urgent }) => urgent), text);
+    for (const text of ['what is my balance', 'which card suits me', 'ما هو رصيدي']) assert.ok(!fits(text).some(({ urgent }) => urgent), text);
   }
 });
 

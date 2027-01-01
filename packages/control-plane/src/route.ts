@@ -54,6 +54,8 @@ export interface Route {
   readonly personal?: { readonly what: string; readonly clearWith: Permission; /** The answer says itself, as `yours`, whether the caller has what it is about. Only then it is clear, and taking it was the record. */ readonly ifYours?: true };
   /** Set when a whole bundle can be in the body. */
   readonly large?: true;
+  /** Set when a trial may do it, although it is no plain reading: see ./trials/may.ts. */
+  readonly trial?: true;
   /** Set when the answer is a file: its type. */
   readonly file?: string;
   run(call: Call): Promise<unknown>;

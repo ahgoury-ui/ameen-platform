@@ -48,7 +48,8 @@ async function servedTenants({ platform }: StoreAdapter): Promise<readonly Tenan
   const found: Tenant[] = [];
   for (let cursor: string | undefined; ;) {
     const page = await platform.tenants.list(platformScope(), { limit: 100, ...(cursor === undefined ? {} : { cursor }) });
-    found.push(...page.items.filter(({ status }) => status === 'active'));
+    // A trial is somebody who looks around: nothing of a new model is judged by that.
+    found.push(...page.items.filter(({ status, trial }) => status === 'active' && !trial));
     if (page.cursor === undefined) return found;
     cursor = page.cursor;
   }

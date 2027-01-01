@@ -4,7 +4,7 @@
  * and the records are the platform's own, so that they outlive the tenant. See decision 0060.
  */
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type Permission } from '@ameen/identity';
-import { ErrorCodes, PlatformError, canonicalJson, isoTimestamp, platformScope, type Digest, type JsonObject, type JsonValue, type Tenant } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, canonicalJson, isoTimestamp, platformScope, type Digest, type JsonObject, type JsonValue, type Principal, type Tenant } from '@ameen/kernel';
 import type { ChangeKind } from '@ameen/policy';
 import type { Bundle, BundleContent } from '../bundle/format.js';
 import type { Bundles } from '../bundle/import.js';
@@ -17,7 +17,7 @@ import { MODEL_ADVANCE, modelKind } from './models.js';
 import { planKinds, type Catalogue } from './plans.js';
 import { createBundleShelf, type BundleShelf } from './shelf.js';
 import { checkServed, checkTenantRecord } from './tenant-record.js';
-import type { Decided, Known, Tenants } from './tenants.js';
+import { notOfTrial, type Decided, type Known, type Tenants } from './tenants.js';
 
 export const TENANT_IDENTITY = 'platform.tenant.identity';
 export const TENANT_ERASE = 'platform.tenant.erase';
@@ -53,7 +53,7 @@ export function readAbout(tenants: Tenants, payload: JsonObject): { readonly id:
 }
 
 export async function sameTenant(tenants: Tenants, { id, madeAt }: ReturnType<typeof readAbout>): Promise<Known> {
-  const found = await tenants.known(id);
+  const found = await tenants.decidedOn(id);
   if (found.tenant.createdAt !== madeAt) throw conflict('this was asked for another tenant, which had this id before');
   return found;
 }
@@ -89,38 +89,47 @@ async function decidedOn({ policy, reservedScope }: ControlPlaneDeps, changeId: 
   return { changeId, reason: request?.reason ?? '', approvedBy: [request?.maker.id, request?.decision?.by.id].filter((id): id is string => id !== undefined) };
 }
 
+/**
+ * Erases a tenant that has been out of service for long enough, whoever decided it. `data` is on
+ * record with it. `onWay` runs once nobody can put the tenant back into service any more. One that
+ * was interrupted is called again and goes on.
+ */
+export async function eraseTenant({ platform }: ControlPlaneDeps, { tenants, shelf, usage }: { readonly tenants: Tenants; readonly shelf: BundleShelf; readonly usage: Pick<TenantUsage, 'settle'> }, { tenant, version: read }: Known, by: Principal, data: JsonObject, onWay: () => Promise<void> = async () => undefined): Promise<void> {
+  const subject = `tenant:${tenant.id}`;
+  await tenants.record('platform.tenant.erasing', by, subject, { ...data, displayName: tenant.displayName });
+  const version = await platform.tenants.put(platformScope(), { ...tenant, status: 'deleted' }, { ifVersion: read });
+  // While its ledger is still there: what it used, and the invoice for it. Trouble with that does not hold an erasure up.
+  await usage.settle(tenant).catch(() => tenants.record('platform.tenant.usage_not_settled', by, subject, data));
+  // Not before that write has won: a note without an erasure would let a ledger begin again that nobody erased.
+  await onWay();
+  await shelf.forget(tenant.id);
+  await platform.tenants.erase(platformScope(), tenant.id, { ifVersion: version });
+  await tenants.record('platform.tenant.erased', by, subject, data);
+}
+
+/** Long enough out of service that nothing of it is under way any more. */
+export const isQuiet = ({ clock }: Pick<ControlPlaneDeps, 'clock'>, { updatedAt }: Tenant): boolean => clock.now() - Date.parse(updatedAt) >= QUIET_MS;
+
 function eraseKind(deps: ControlPlaneDeps, tenants: Tenants, shelf: BundleShelf, usage: Pick<TenantUsage, 'settle'>): ChangeKind {
-  const { platform, clock } = deps;
   const read = (payload: JsonObject): ReturnType<typeof readAbout> & { readonly version: number } => {
     only(payload, 'tenantId', 'madeAt', 'version');
     if (!Number.isSafeInteger(payload['version'])) throw invalid('this is not a change of this kind');
     return { ...readAbout(tenants, payload), version: payload['version'] as number };
   };
-  const ready = async (wanted: ReturnType<typeof read>): Promise<Tenant> => {
+  const ready = async (wanted: ReturnType<typeof read>): Promise<Known> => {
     const found = await sameTenant(tenants, wanted);
     if (found.version !== wanted.version) throw conflict('the tenant was changed since this was asked for');
     if (found.tenant.status !== 'suspended' && found.tenant.status !== 'deleted') throw conflict('a tenant in service is not erased; suspend it first');
-    if (clock.now() - Date.parse(found.tenant.updatedAt) < QUIET_MS) throw conflict('the tenant was in service a moment ago; its work must have ended');
-    return found.tenant;
+    if (!isQuiet(deps, found.tenant)) throw conflict('the tenant was in service a moment ago; its work must have ended');
+    return found;
   };
   return {
     kind: TENANT_ERASE, ...TWO,
     subjectOf: (payload) => `tenant:${read(payload).id}`,
     permits: async (_scope, _who, payload) => void (await ready(read(payload))),
     async apply(_scope, { id: changeId, payload, by }) {
-      const wanted = read(payload);
-      const tenant = await ready(wanted);
-      const subject = `tenant:${tenant.id}`;
-      await tenants.record('platform.tenant.erasing', by, subject, { changeId, displayName: tenant.displayName });
-      // From here on nobody can put it back into service. One that was interrupted is asked for again and goes on.
-      const version = await platform.tenants.put(platformScope(), { ...tenant, status: 'deleted' }, { ifVersion: wanted.version });
-      // While its ledger is still there: what it used, and the invoice for it. Trouble with that does not hold an erasure up.
-      await usage.settle(tenant).catch(() => tenants.record('platform.tenant.usage_not_settled', by, subject, { changeId }));
-      // Not before that write has won: a note without an erasure would let a ledger begin again that nobody erased.
-      await tenants.noteErasure(tenant.id, await decidedOn(deps, changeId));
-      await shelf.forget(tenant.id);
-      await platform.tenants.erase(platformScope(), tenant.id, { ifVersion: version });
-      await tenants.record('platform.tenant.erased', by, subject, { changeId });
+      const known = await ready(read(payload));
+      await eraseTenant(deps, { tenants, shelf, usage }, known, by, { changeId }, async () => tenants.noteErasure(known.tenant.id, await decidedOn(deps, changeId)));
     },
   };
 }
@@ -131,7 +140,9 @@ function restoreKind(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles,
     only(payload, 'tenantId', 'bundle', 'over');
     const digest = textOf(payload, 'bundle');
     if (!/^sha-256:[A-Za-z0-9_-]{43}$/.test(digest)) throw invalid('this is not a change of this kind');
-    return { id: tenants.checkId(textOf(payload, 'tenantId')), digest, over: payload['over'] ?? null };
+    const id = tenants.checkId(textOf(payload, 'tenantId'));
+    notOfTrial(id);
+    return { id, digest, over: payload['over'] ?? null };
   };
   /** The record the bundle asks for, checked as if an operator had written it: this deployment may have other packs or run elsewhere. */
   const recordOf = async (bundle: Bundle, status: Tenant['status']): Promise<Omit<Tenant, 'id' | 'createdAt' | 'updatedAt'>> => {

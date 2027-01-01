@@ -51,6 +51,6 @@ export function auditRoutes(deps: ControlPlaneDeps): readonly Route[] {
   return routes('tenant', 'audit', [
     { method: 'GET', path: '/audit', permission: ['audit.read'], writes: false, personal: { what: 'audit', clearWith: 'privacy.manage' }, input: { before: 'integer?', limit: 'integer?' }, summary: 'The ledger of this tenant, newest first.', run: async ({ scope, input }) => ledgerPage(deps, scope, input) },
     { method: 'GET', path: '/receipts', permission: ['audit.read'], writes: false, personal: { what: 'audit', clearWith: 'privacy.manage' }, input: { before: 'integer?', limit: 'integer?' }, summary: 'The signed receipts among the records of the ledger, newest first: what was asked of a system of the tenant, what the rules decided and what came of it.', run: async ({ scope, input }) => receiptPage(deps, scope, input) },
-    { method: 'POST', path: '/audit/verify', permission: ['audit.read'], writes: false, input: NONE, summary: 'Checks every record, link and signature of the ledger as it is stored.', run: async ({ scope }) => ({ verification: await deps.trust.ledger.verify(scope) }) },
+    { method: 'POST', path: '/audit/verify', permission: ['audit.read'], writes: false, trial: true, input: NONE, summary: 'Checks every record, link and signature of the ledger as it is stored.', run: async ({ scope }) => ({ verification: await deps.trust.ledger.verify(scope) }) },
   ]);
 }

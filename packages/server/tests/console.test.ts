@@ -66,6 +66,7 @@ test('the caretaker looks after every tenant in service, and one in trouble does
   const events: [string, unknown][] = [];
   let tidied = 0;
   let used = 0;
+  let trials = 0;
   const [kept, counted]: [string[], string[]] = [[], []];
   const gauged: unknown[] = [];
   const tenants = ['a-shop', 'b-shop', 'c-shop', 'd-shop'].map((id) => ({ id, status: id === 'c-shop' ? 'suspended' : 'active' }) as unknown as Tenant);
@@ -80,6 +81,7 @@ test('the caretaker looks after every tenant in service, and one in trouble does
     tendKnowledge: async () => Promise.reject(new Error('a source is broken')),
     tendFigures: async (scope: TenantScope) => (counted.push(tenantIdOf(scope)), Promise.reject(new Error('its figures cannot be kept'))),
     tendUsage: async () => ((used += 1), Promise.reject(new Error('the usage of one cannot be counted'))),
+    tendTrials: async () => ((trials += 1), Promise.reject(new Error('a trial cannot be ended'))),
     tidyTenant: async (scope: TenantScope) => (kept.push(tenantIdOf(scope)), 0),
     log: (_level: string, event: string, fields: unknown) => void events.push([event, fields]),
     telemetry: { gauge: (name: string, value: number) => void gauged.push([currentTenant().id, name, value]) },
@@ -91,6 +93,7 @@ test('the caretaker looks after every tenant in service, and one in trouble does
   assert.deepEqual((await caretaker.round(), caretaker.found()), { unfinishedWrites: 6, lateRequests: 4 }, 'unfinished as they are now, late ones since the start');
   assert.deepEqual(events.filter(([event]) => event === 'caretaker.tenant.failed').map(([, fields]) => (fields as { tenant: string }).tenant), ['a-shop', 'a-shop']);
   assert.deepEqual([used, events.filter(([event]) => event === 'usage.tend.failed').length], [2, 2], 'usage is tended once a round, and trouble with it is in the log and in nobody\'s way');
+  assert.deepEqual([trials, events.filter(([event]) => event === 'trials.tend.failed').length], [2, 2], 'and so are trials');
   assert.equal(tidied, 2, 'what the platform kept for requests that are over goes as well');
   assert.deepEqual(kept, ['b-shop', 'd-shop', 'b-shop', 'd-shop'], 'and what was kept for one tenant');
   assert.deepEqual(counted, kept, 'its figures are counted, and trouble with them is no trouble for the rest');
@@ -105,7 +108,7 @@ test('writes with an unknown outcome are said of a tenant while it is in service
     platform: { tenants: { list: async () => ({ items }) } },
     trust: { retention: { getSchedule: async (scope: TenantScope) => (tenantIdOf(scope) === away ? Promise.reject(new Error('its store is away')) : undefined) }, requests: { sweepOverdue: async () => [] } },
     gateway: { unfinished: { list: async (scope: TenantScope) => ({ items: tenantIdOf(scope) === 'd-shop' ? [] : [{}] }) } },
-    tidy: async () => 0, tidyTenant: async () => 0, tendKnowledge: async () => undefined, tendFigures: async () => undefined, tendUsage: async () => undefined, log: () => undefined,
+    tidy: async () => 0, tidyTenant: async () => 0, tendKnowledge: async () => undefined, tendFigures: async () => undefined, tendUsage: async () => undefined, tendTrials: async () => undefined, log: () => undefined,
     telemetry: { gauge: (_name: string, value: number, attributes: { 'ameen.tenant.id'?: string } = {}) => void gauged.push([tryCurrentTenantContext()?.tenant.id ?? attributes['ameen.tenant.id'], value]) },
   } as unknown as CaretakerOptions);
   const round = async (): Promise<unknown[]> => (gauged.splice(0), await caretaker.round(), [...gauged]);

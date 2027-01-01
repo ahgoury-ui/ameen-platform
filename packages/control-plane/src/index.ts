@@ -4,7 +4,7 @@
  * host name, and hands both over. See docs/guides/control-plane.md.
  */
 import { permissionsOf, type Permission } from '@ameen/identity';
-import { ErrorCodes, PlatformError, bindTenantIterable, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, bindTenantIterable, isTrialId, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
 import type { ApprovalCheck, ChangeKind } from '@ameen/policy';
 import { archiveKind } from './archive/archive.js';
 import { MAX_BUNDLE_CHARS } from './bundle/format.js';
@@ -22,6 +22,9 @@ import { createPlatformKinds } from './platform/kinds.js';
 import { createTenants } from './platform/tenants.js';
 import { Download, type Route } from './route.js';
 import { createMatcher, tableOf } from './routes.js';
+import { createTrials, type Trials } from './trials/index.js';
+import { mayInTrial } from './trials/may.js';
+import { createOpening } from './trials/opening.js';
 
 export interface AdminRequest {
   readonly level: Route['level'];
@@ -54,6 +57,8 @@ export interface ControlPlane {
   tendFigures(scope: TenantScope): Promise<void>;
   /** Counts what every tenant used, closes months that are over, and goes on with invoices, until it is told to stop. Outside every tenant's flow. */
   tendUsage(stopped?: () => boolean): Promise<void>;
+  /** Trials that nobody of the operator's makes. Outside every tenant's flow. */
+  readonly trials: Trials;
   /** Serves one request, or throws: `not_found`, `forbidden`, `validation_failed` and what the modules throw. */
   handle(request: AdminRequest): Promise<JsonValue | Download>;
 }
@@ -67,16 +72,24 @@ function wantedOf(route: Route, held: ReadonlySet<Permission>): Permission | und
   return route.permission === 'signed-in' ? undefined : (route.permission.find((permission) => held.has(permission)) ?? route.permission[0]);
 }
 
-export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
-  const { identity, trust, clock } = deps;
+/** Everything behind the endpoints, and the table of them. */
+function partsOf(deps: ControlPlaneDeps) {
   const tenants = createTenants(deps);
   const bundles = createBundles(deps);
   const usage = createTenantUsage(deps, tenants);
   const platformKinds = createPlatformKinds(deps, tenants, bundles, usage);
+  const trials = createTrials(deps, { tenants, usage, kinds: platformKinds });
+  const opening = createOpening(deps, { book: trials.book, catalogue: platformKinds.catalogue, tenants });
   const connecting = createConnecting(deps, bundles.parts);
   const figures = createFigures(deps);
   const effects = createEffects(deps);
-  const table = tableOf(deps, { tenants, bundles, platformKinds, connecting, figures, effects, usage });
+  const table = tableOf(deps, { tenants, bundles, platformKinds: { ...platformKinds, contents: { ...platformKinds.contents, ...opening.contents } }, trials, opening, connecting, figures, effects, usage });
+  return { table, platformKinds, bundles, connecting, figures, effects, usage, trials, opening };
+}
+
+export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
+  const { identity, trust, clock } = deps;
+  const { table, platformKinds, bundles, connecting, figures, effects, usage, trials, opening } = partsOf(deps);
   const match = createMatcher(table);
 
   /** Reading what is held about people is itself on record, before it is shown. */
@@ -90,7 +103,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
   return Object.freeze({
     routes: table,
     beforeRules: effects.check,
-    kinds: Object.freeze([...tenantKinds(deps), archiveKind, ...knowledgeKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
+    kinds: Object.freeze([...tenantKinds(deps), archiveKind, ...knowledgeKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds, opening.kind]),
     bodyLimit(level: Route['level'], method: string, path: string) {
       const found = match(level, method, path);
       return typeof found === 'object' && found.route.large === true ? LARGE_BYTES : BODY_BYTES;
@@ -99,6 +112,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
     tidy: () => platformKinds.shelf.tidy(),
     tidyTenant: (scope: TenantScope) => connecting.publishing.tidy(scope),
     tendFigures: (scope: TenantScope) => figures.tend(scope),
+    trials,
     tendUsage: (stopped?: () => boolean) => usage.tend(stopped),
     async handle(request: AdminRequest): Promise<JsonValue | Download> {
       const { level, method, path, scope, by } = request;
@@ -107,6 +121,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
       const found = match(level, method, path);
       if (found === undefined || found === 'other_method') throw new PlatformError(ErrorCodes.NOT_FOUND, 'control plane: there is no such endpoint', { details: { reason: found ?? 'no_such_endpoint' } });
       const { route, params } = found;
+      if (isTrialId(scope.tenantId) && !mayInTrial(route)) throw new PlatformError(ErrorCodes.FORBIDDEN, 'control plane: this is not part of a trial', { details: { reason: 'trial' } });
       const held = permissionsOf(by.roles);
       const wanted = wantedOf(route, held);
       if (wanted !== undefined) await identity.authorize(scope, by, wanted);
@@ -146,5 +161,12 @@ export { CLOSE_AFTER_MS, METERING } from './metering/meter.js';
 export { INVOICES, SENDING_MS, type Invoice } from './metering/invoices.js';
 export { FEATURES, linesOf, readPlan, usedOf, type Line, type Lines, type Plan, type PlanVersion } from './metering/plans.js';
 export { PLANS, PLAN_KIND, TENANT_PLAN } from './platform/plans.js';
+export { TRIAL_ADDRESSES, TRIAL_COUNTS, TRIAL_LINKS, TRIALS, SIGN_UP_STATE } from './trials/records.js';
+export { TRIAL_ENDED } from './trials/end.js';
+export { TRIAL_OPENED } from './trials/make.js';
+export { SIGN_UP_OPEN } from './trials/opening.js';
+export { mayInTrial } from './trials/may.js';
+export type { Answered, Offer, Trials } from './trials/index.js';
+export type { SignUp, SignUpSettings } from './trials/settings.js';
 export { MODEL_ADVANCE } from './platform/models.js';
 export { LEDGER_RECOVER, QUIET_MS, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE } from './platform/kinds.js';
